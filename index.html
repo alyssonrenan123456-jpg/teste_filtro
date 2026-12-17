@@ -1,194 +1,586 @@
 <!DOCTYPE html>
-<html lang="pt-PT">
+<html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Painel NOC · Ordens sem acesso</title>
-  <link rel="stylesheet" href="styles.css" />
+  <title>Ordens sem acesso · v2.2.2</title>
+  <style>
+    :root {
+      --bg-base: #070b14;
+      --bg-glow-left: rgba(79, 70, 229, 0.14);
+      --bg-glow-right: rgba(14, 165, 233, 0.10);
+      --card-bg: rgba(15, 22, 38, 0.78);
+      --card-hover: rgba(20, 30, 52, 0.9);
+      --input-bg: rgba(9, 14, 26, 0.85);
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --border-focus: rgba(129, 140, 248, 0.65);
+      --text-main: #e6edf7;
+      --text-muted: #94a3b8;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --accent-soft: rgba(99, 102, 241, 0.18);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      color: var(--text-main);
+      background-color: var(--bg-base);
+      background-image:
+        radial-gradient(circle at 8% 12%, var(--bg-glow-left), transparent 38%),
+        radial-gradient(circle at 92% 88%, var(--bg-glow-right), transparent 40%);
+      padding: 18px 22px 36px;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 16px 20px;
+    }
+
+    /* Cabeçalho */
+    .header-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 20px;
+    }
+
+    .header-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .header-title-group h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #f8fafc;
+    }
+
+    .badge-version {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #c7d2fe;
+      background: var(--accent-soft);
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+
+    .analyst-box {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .analyst-box strong {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    /* Botões */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.65);
+      color: var(--text-main);
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:hover {
+      background: rgba(51, 65, 85, 0.75);
+      border-color: rgba(148, 163, 184, 0.3);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: rgba(129, 140, 248, 0.45);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-ghost-sm {
+      height: 32px;
+      padding: 0 12px;
+      font-size: 0.82rem;
+    }
+
+    /* Área de upload e ações */
+    .dropzone {
+      border: 1px dashed rgba(148, 163, 184, 0.28);
+      border-radius: var(--radius-md);
+      padding: 15px 18px;
+      background: rgba(9, 14, 26, 0.55);
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+      user-select: none;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--border-focus);
+      background: rgba(79, 70, 229, 0.08);
+      color: var(--text-main);
+    }
+
+    .dropzone strong {
+      color: #f1f5f9;
+      font-weight: 600;
+    }
+
+    .actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    /* Filtros avançados */
+    .filters-panel {
+      display: none;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .filters-panel.open {
+      display: block;
+    }
+
+    .filters-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field label {
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .field input,
+    .field select {
+      height: 36px;
+      padding: 0 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background: var(--input-bg);
+      color: var(--text-main);
+      font-size: 0.875rem;
+      outline: none;
+    }
+
+    .field input::placeholder {
+      color: #64748b;
+    }
+
+    .field input:focus,
+    .field select:focus {
+      border-color: var(--border-focus);
+    }
+
+    .filters-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    /* Métricas */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .metric-card {
+      background: var(--card-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 16px 20px;
+    }
+
+    .metric-label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .metric-value {
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: #f8fafc;
+      line-height: 1.15;
+    }
+
+    /* Tabela */
+    .table-card {
+      padding: 16px 20px 20px;
+    }
+
+    .table-summary {
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(148, 163, 184, 0.1);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      min-width: 880px;
+    }
+
+    thead th {
+      background: rgba(15, 23, 42, 0.92);
+      color: #f1f5f9;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 12px 14px;
+      font-size: 0.86rem;
+      color: var(--text-main);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      vertical-align: top;
+    }
+
+    tbody tr:hover {
+      background: rgba(30, 41, 59, 0.35);
+    }
+
+    .empty-row td {
+      text-align: center;
+      padding: 30px 16px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    /* Rodapé */
+    .footer-card {
+      padding: 13px 20px;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    /* Alerta no canto inferior esquerdo */
+    .toast-bottom-left {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      z-index: 9999;
+      max-width: 360px;
+      padding: 11px 15px;
+      border-radius: var(--radius-md);
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(129, 140, 248, 0.45);
+      color: #f1f5f9;
+      font-size: 0.85rem;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .toast-bottom-left.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (max-width: 960px) {
+      .metrics-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 600px) {
+      .header-card {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .metrics-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .toast-bottom-left {
+        left: 14px;
+        right: 14px;
+        bottom: 14px;
+        max-width: none;
+      }
+    }
+  </style>
 </head>
 <body>
-  <div class="noc-app">
-    <!-- Cabeçalho fixo -->
-    <header class="noc-header">
-      <div class="header-title">
-        <span class="status-dot"></span>
-        <div>
-          <div class="title-row">
-            <h1>Painel NOC · Ordens sem acesso</h1>
-            <span class="badge-version">v2.2.2</span>
-          </div>
-          <p class="subtitle">Operação N2 · Ordens sem acesso (IXC)</p>
-        </div>
+  <div class="container">
+    <!-- Cabeçalho -->
+    <header class="card header-card">
+      <div class="header-title-group">
+        <h1>Ordens sem acesso</h1>
+        <span class="badge-version">v2.2.2</span>
       </div>
-
-      <div class="header-metrics">
-        <button type="button" class="metric-pill" data-preset="all">
-          Total <strong id="count-total">0</strong>
-        </button>
-        <button type="button" class="metric-pill metric-success" data-preset="conn-sim">
-          Conexão Sim <strong id="count-conn-sim">0</strong>
-        </button>
-        <button type="button" class="metric-pill metric-danger" data-preset="onu-offline">
-          ONU Offline <strong id="count-onu-offline">0</strong>
-        </button>
-        <button type="button" class="metric-pill metric-info" data-preset="filtered">
-          Filtrados <strong id="count-filtered">0</strong>
-        </button>
-        <span class="analyst-label">Analista: <strong>Alysson Cordeiro</strong></span>
-        <button type="button" class="btn-outline" id="btn-sair">Sair</button>
+      <div class="analyst-box">
+        <span>Analista: <strong>Alysson Cordeiro</strong></span>
+        <button type="button" class="btn btn-ghost-sm" id="btnSair">Sair</button>
       </div>
     </header>
 
-    <!-- Barra de importação e filtros (fixa) -->
-    <section class="noc-controls">
-      <div class="import-bar">
-        <label class="dropzone" for="file-input">
-          <span class="dropzone-icon">↑</span>
-          <span><strong>Importar planilha IXC</strong> (.xlsx, .xls ou .csv) ou arraste aqui</span>
-          <input type="file" id="file-input" accept=".xlsx,.xls,.csv" hidden />
-        </label>
-
-        <div class="action-buttons">
-          <button type="button" class="btn-dark" id="btn-buscar">Buscar</button>
-          <button type="button" class="btn-dark" id="btn-toggle-avancados">Exibir filtros avançados</button>
-          <button type="button" class="btn-primary" id="btn-exportar">Exportar CSV</button>
-        </div>
+    <!-- Importação e ações -->
+    <section class="card">
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden />
+      <div class="dropzone" id="dropzone">
+        <strong>Selecionar planilha</strong> ou arraste um arquivo .xlsx / .csv aqui
       </div>
 
-      <form class="filters-panel" id="filters-form">
-        <div class="filter-search-row">
-          <input
-            type="search"
-            id="filtro-busca"
-            class="filter-input"
-            placeholder="Busca rápida: login, cidade, colaborador, CTO/caixa, mensagem ou obs..."
-            autocomplete="off"
-          />
-        </div>
+      <div class="actions-row">
+        <button type="button" class="btn" id="btnBuscar">Buscar</button>
+        <button type="button" class="btn" id="btnToggleFiltros">Exibir filtros avançados</button>
+        <button type="button" class="btn btn-primary" id="btnExportar">Exportar CSV</button>
+      </div>
 
-        <div class="filter-grid">
-          <div class="filter-field">
-            <label for="filtro-conexao">Conexão</label>
-            <select id="filtro-conexao" class="filter-select">
+      <div class="filters-panel" id="filtersPanel">
+        <div class="filters-grid">
+          <div class="field">
+            <label for="buscaRapida">Busca rápida</label>
+            <input type="text" id="buscaRapida" placeholder="login, cidade..." />
+          </div>
+          <div class="field">
+            <label for="filtroConexao">Conexão</label>
+            <select id="filtroConexao">
               <option value="">Todas</option>
               <option value="Sim">Sim</option>
               <option value="Não">Não</option>
             </select>
           </div>
-
-          <div class="filter-field">
-            <label for="filtro-onu">ONU</label>
-            <select id="filtro-onu" class="filter-select">
-              <option value="Todas">Todas</option>
+          <div class="field">
+            <label for="filtroOnu">ONU</label>
+            <select id="filtroOnu">
+              <option value="">Todas</option>
               <option value="Online">Online</option>
               <option value="Offline">Offline</option>
             </select>
           </div>
-
-          <div class="filter-field">
-            <label for="filtro-cidade">Cidade</label>
-            <input
-              type="text"
-              id="filtro-cidade"
-              class="filter-input"
-              placeholder="Cidade..."
-              autocomplete="off"
-            />
+          <div class="field">
+            <label for="filtroCidade">Cidade</label>
+            <input type="text" id="filtroCidade" placeholder="Cidade..." />
           </div>
-
-          <div class="filter-field">
-            <label for="filtro-cto">Caixa / CTO</label>
-            <input
-              type="text"
-              id="filtro-cto"
-              class="filter-input"
-              placeholder="CTO..."
-              autocomplete="off"
-            />
+          <div class="field">
+            <label for="filtroCto">Caixa / CTO</label>
+            <input type="text" id="filtroCto" placeholder="CTO..." />
           </div>
-
-          <div class="filter-actions">
-            <button type="button" class="btn-clear" id="btn-limpar">Limpar</button>
+          <div class="field">
+            <label for="filtroColaborador">Colaborador</label>
+            <input type="text" id="filtroColaborador" placeholder="Nome ou equipe..." />
           </div>
-        </div>
-
-        <!-- Filtros avançados (ocultos por padrão) -->
-        <div class="advanced-filters hidden" id="advanced-filters">
-          <div class="filter-field">
-            <label for="filtro-colaborador">Colaborador</label>
-            <input
-              type="text"
-              id="filtro-colaborador"
-              class="filter-input"
-              placeholder="Nome ou equipe..."
-            />
+          <div class="field">
+            <label for="filtroQueda">Causa última queda</label>
+            <input type="text" id="filtroQueda" placeholder="LINK-LOSS, DYING-GASP..." />
           </div>
-          <div class="filter-field">
-            <label for="filtro-causa">Causa última queda</label>
-            <input
-              type="text"
-              id="filtro-causa"
-              class="filter-input"
-              placeholder="LINK-LOSS, DYING-GASP..."
-            />
-          </div>
-          <div class="filter-field">
-            <label for="filtro-obs">Observações</label>
-            <select id="filtro-obs" class="filter-select">
+          <div class="field">
+            <label for="filtroObs">Observações</label>
+            <select id="filtroObs">
               <option value="">Todas</option>
-              <option value="com-obs">Com observação</option>
-              <option value="sem-obs">Sem observação</option>
+              <option value="com">Com observação</option>
+              <option value="sem">Sem observação</option>
             </select>
           </div>
         </div>
-
-        <div class="active-filters-bar" id="active-filters-bar"></div>
-      </form>
+        <div class="filters-footer">
+          <button type="button" class="btn btn-ghost-sm" id="btnLimparFiltros">Limpar</button>
+        </div>
+      </div>
     </section>
 
-    <!-- Resumo dos resultados -->
-    <div class="results-meta">
-      <span id="results-counter"><strong>0</strong> de <strong>0</strong> chamados</span>
-      <span>Clique em "+ Descrever obs" para gerenciar observações</span>
-    </div>
+    <!-- Métricas -->
+    <section class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-label">Total de chamados</div>
+        <div class="metric-value" id="metricTotal">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Conexão ativa (Sim)</div>
+        <div class="metric-value" id="metricConexao">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">ONU Offline</div>
+        <div class="metric-value" id="metricOnuOffline">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Correspondências</div>
+        <div class="metric-value" id="metricCorrespondencias">0</div>
+      </div>
+    </section>
 
-    <!-- ÚNICA área com rolagem -->
-    <main class="os-scroll-area" id="os-scroll-area">
-      <table class="os-table">
-        <thead>
-          <tr>
-            <th>ABERTURA</th>
-            <th>CIDADE</th>
-            <th>COLABORADOR</th>
-            <th>LOGIN</th>
-            <th>RELATO DO CLIENTE</th>
-            <th>SINAL DA FIBRA</th>
-            <th>AÇÕES TOMADAS</th>
-            <th>OBSERVAÇÕES</th>
-          </tr>
-        </thead>
-        <tbody id="os-tbody"></tbody>
-      </table>
-    </main>
+    <!-- Tabela -->
+    <section class="card table-card">
+      <div class="table-summary" id="tableSummary">0 de 0 chamados</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Abertura</th>
+              <th>Cidade</th>
+              <th>Colaborador</th>
+              <th>Login</th>
+              <th>Relato do cliente</th>
+              <th>Sinal da fibra</th>
+              <th>Ações tomadas</th>
+              <th>Obs</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr class="empty-row">
+              <td colspan="8">Nenhum chamado corresponde aos filtros.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Rodapé -->
+    <footer class="card footer-card">
+      Ordens sem acesso · v2.2.2
+    </footer>
   </div>
 
-  <!-- Modal simples para adicionar/editar observação -->
-  <dialog id="obs-modal" class="obs-modal">
-    <form method="dialog" id="obs-form" class="obs-modal-content">
-      <h3>Observação do chamado</h3>
-      <p id="obs-modal-login" class="obs-modal-sub"></p>
-      <textarea
-        id="obs-textarea"
-        rows="4"
-        placeholder="Escreva a observação técnica..."
-      ></textarea>
-      <div class="obs-modal-actions">
-        <button type="button" class="btn-clear" id="btn-cancel-obs">Cancelar</button>
-        <button type="submit" class="btn-primary">Guardar obs</button>
-      </div>
-    </form>
-  </dialog>
+  <!-- Alerta no canto inferior esquerdo -->
+  <div class="toast-bottom-left" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js"></script>
+  <script>
+    const toastEl = document.getElementById("toast");
+    let toastTimer = null;
+
+    function mostrarAlerta(mensagem) {
+      toastEl.textContent = mensagem;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove("show");
+      }, 3200);
+    }
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const btnToggleFiltros = document.getElementById("btnToggleFiltros");
+    const filtersPanel = document.getElementById("filtersPanel");
+    const btnBuscar = document.getElementById("btnBuscar");
+    const btnExportar = document.getElementById("btnExportar");
+    const btnLimparFiltros = document.getElementById("btnLimparFiltros");
+    const btnSair = document.getElementById("btnSair");
+
+    dropzone.addEventListener("click", () => fileInput.click());
+
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+
+    dropzone.addEventListener("dragleave", () => {
+      dropzone.classList.remove("dragover");
+    });
+
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      const file = e.dataTransfer.files?.[0];
+      if (file) {
+        mostrarAlerta(`Arquivo selecionado: ${file.name}`);
+      }
+    });
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files?.[0];
+      if (file) {
+        mostrarAlerta(`Arquivo selecionado: ${file.name}`);
+      }
+    });
+
+    btnToggleFiltros.addEventListener("click", () => {
+      const isOpen = filtersPanel.classList.toggle("open");
+      btnToggleFiltros.textContent = isOpen
+        ? "Ocultar filtros avançados"
+        : "Exibir filtros avançados";
+    });
+
+    btnBuscar.addEventListener("click", () => {
+      mostrarAlerta("Filtro aplicado na listagem.");
+    });
+
+    btnExportar.addEventListener("click", () => {
+      mostrarAlerta("Nenhum chamado disponível para exportar.");
+    });
+
+    btnLimparFiltros.addEventListener("click", () => {
+      filtersPanel.querySelectorAll("input").forEach((input) => (input.value = ""));
+      filtersPanel.querySelectorAll("select").forEach((select) => (select.selectedIndex = 0));
+      mostrarAlerta("Filtros limpos.");
+    });
+
+    btnSair.addEventListener("click", () => {
+      mostrarAlerta("Sessão encerrada.");
+    });
+  </script>
 </body>
 </html>
