@@ -378,6 +378,7 @@ function initDraggableAlerts() {
     origLeft = rect.left;
     origTop = rect.top;
     box.classList.add('dragging');
+    box.dataset.dragged = '1';
     box.style.setProperty('left', origLeft + 'px', 'important');
     box.style.setProperty('top', origTop + 'px', 'important');
     box.style.setProperty('right', 'auto', 'important');
@@ -470,6 +471,14 @@ function renderCornerAlerts(rows) {
   const multiCtos = [...groups.values()].filter(g => g.calls.length >= CTO_MULTI_MIN).sort((a, b) => b.calls.length - a.calls.length);
   if (!multiCtos.length) { box.classList.add('hidden'); body.innerHTML = ''; return; }
   box.classList.remove('hidden');
+  if (!box.dataset.dragged) {
+    const h = box.offsetHeight || 220;
+    const nextTop = Math.max(8, window.innerHeight - h - 16);
+    box.style.setProperty('left', '16px', 'important');
+    box.style.setProperty('top', nextTop + 'px', 'important');
+    box.style.setProperty('right', 'auto', 'important');
+    box.style.setProperty('bottom', 'auto', 'important');
+  }
   const activeCaixa = norm($('fCaixa').value);
   body.innerHTML = `<div class="corner-group"><div class="corner-title">Caixas com múltiplos chamados</div>${multiCtos.map(g => {
     const active = activeCaixa && activeCaixa === norm(g.caixa);
