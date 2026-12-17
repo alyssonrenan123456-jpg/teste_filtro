@@ -1,616 +1,476 @@
-const APP_VERSION = '2.2.2';
-const CTO_MULTI_MIN = 2;
-
-const SUPABASE_URL = 'https://kearixdyypnujpmxpimt.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_cofuf63hvrFs-ZIPpp5fMA_uTjPz1-z';
-const SUPABASE_TABLE = 'ticket_obs';
-
-const NOC_USERS = [
-  { user: 'alysson@ultra', pass: 'Ultr@Net01', name: 'Alysson Cordeiro' },
-  { user: 'joao@ultra', pass: '123456', name: 'João Fretes' },
-  { user: 'gustavo@ultra', pass: 'Ultr@Net03', name: 'Gustavo Menegatt' },
-  { user: 'adriel@ultra', pass: 'Ultr@Net04', name: 'Adriel Barbosa' },
-  { user: 'luydi@ultra', pass: 'Ultr@Net05', name: 'Luydi Moraes' },
-  { user: 'suporte@ultra', pass: 'Ultr@Net00', name: 'Suporte Técnico' },
+// Dados iniciais de exemplo (substituídos assim que importar uma planilha)
+let ordens = [
+  {
+    id: 1,
+    abertura: "15/12/2026 14:47:06",
+    cidade: "Lages",
+    colaborador: "PRÓPRIOS LGS - DIEGO DE SOUZA PEREIRA",
+    login: "maria.vieira.lgs",
+    relato: "SEM ACESSO A INTERNET",
+    conexao: "Não",
+    onuStatus: "Offline",
+    cto: "LGS-A0403-2",
+    sinalFibra: [
+      "SERIAL NUMBER: HWTC2053B49D",
+      "CLIENTE: MARIA.VIEIRA.LGS",
+      "CAIXA: LGS-A0403-2",
+      "PORTA: 14",
+      "ONU TIPO: AN5506-01-A1",
+      "STATUS: OFF-LINE",
+      "CAUSA ÚLTIMA QUEDA: LINK-LOSS",
+      "TEMPO ON-LINE: -",
+      "RX ONU (DBM): -",
+      "TX ONU (DBM): -",
+      "RX OLT X ONU (DBM): -"
+    ].join("\n"),
+    acoes: "ONU PISCANDO VERMELHO SEM ACESSO ALARMANDO LINK LOSS",
+    obs: ""
+  }
 ];
 
-const LOCAL_OBS_KEY = 'noc_ordens_sem_acesso_obs_v1';
-const LOCAL_USER_KEY = 'noc_ordens_sem_acesso_user_v1';
+const state = {
+  busca: "",
+  conexao: "",
+  onu: "Todas",
+  cidade: "",
+  cto: "",
+  colaborador: "",
+  causa: "",
+  obsFiltro: "",
+  editingId: null
+};
 
-let memoryUser = null;
+const el = {
+  busca: document.getElementById("filtro-busca"),
+  conexao: document.getElementById("filtro-conexao"),
+  onu: document.getElementById("filtro-onu"),
+  cidade: document.getElementById("filtro-cidade"),
+  cto: document.getElementById("filtro-cto"),
+  colaborador: document.getElementById("filtro-colaborador"),
+  causa: document.getElementById("filtro-causa"),
+  obsFiltro: document.getElementById("filtro-obs"),
+  btnLimpar: document.getElementById("btn-limpar"),
+  btnBuscar: document.getElementById("btn-buscar"),
+  btnToggleAvancados: document.getElementById("btn-toggle-avancados"),
+  advancedFilters: document.getElementById("advanced-filters"),
+  activeFiltersBar: document.getElementById("active-filters-bar"),
+  tbody: document.getElementById("os-tbody"),
+  resultsCounter: document.getElementById("results-counter"),
+  countTotal: document.getElementById("count-total"),
+  countConnSim: document.getElementById("count-conn-sim"),
+  countOnuOffline: document.getElementById("count-onu-offline"),
+  countFiltered: document.getElementById("count-filtered"),
+  fileInput: document.getElementById("file-input"),
+  dropzone: document.querySelector(".dropzone"),
+  btnExportar: document.getElementById("btn-exportar"),
+  obsModal: document.getElementById("obs-modal"),
+  obsForm: document.getElementById("obs-form"),
+  obsTextarea: document.getElementById("obs-textarea"),
+  obsModalLogin: document.getElementById("obs-modal-login"),
+  btnCancelObs: document.getElementById("btn-cancel-obs")
+};
 
-const $ = id => document.getElementById(id);
-if ($('appVersion')) $('appVersion').textContent = 'v' + APP_VERSION;
-if ($('footerVersion')) $('footerVersion').textContent = 'Ordens sem acesso · v' + APP_VERSION;
-
-let allRows = [], visibleRows = [];
-let searchExpanded = false, filtersExpanded = false, cornerMinimized = false;
-let obsStore = {};
-let activeObsKey = '';
-let activeObsRow = null;
-let pendingAfterLogin = null;
-let currentUser = loadSavedUser();
-
-function norm(s) {
-  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-}
-function cleanSection(s) {
-  return String(s || '').replace(/\r/g, ' ').replace(/[\t ]+/g, ' ').replace(/\s*[-=]{5,}\s*/g, ' ').replace(/\s{2,}/g, ' ').trim().replace(/^[：:>\-=\s]+|[：:>\-=\s]+$/g, '');
-}
-function extractSection(message, start, ends) {
-  const text = String(message ?? '').replace(/\r\n?/g, '\n');
-  const reStart = new RegExp(start + '\\s*:', 'i');
-  const m = reStart.exec(text);
-  if (!m) return '';
-  const from = m.index + m[0].length;
-  const rest = text.slice(from);
-  let stop = rest.length;
-  for (const end of ends) {
-    const re = new RegExp(end, 'i');
-    const hit = re.exec(rest);
-    if (hit && hit.index < stop) stop = hit.index;
-  }
-  return cleanSection(rest.slice(0, stop));
-}
-function parseMessage(message) {
-  const relato = extractSection(message, 'RELATO\\s+DO\\s+CLIENTE', ['STATUS\\s+DO\\s+FINANCEIRO', 'STATUS\\s+DO\\s+ACESSO', 'SINAL\\s+DA\\s+FIBRA', 'A[CÇ][ÕO]ES\\s+TOMADAS?', 'RESULTADO\\s+FINAL']);
-  const sinal = extractSection(message, 'SINAL\\s+DA\\s+FIBRA', ['CLIENTE\\s+DOCUMENTADO\\s+NA\\s+CAIXA', 'QUAL\\s+O\\s+MELHOR\\s+SINAL', 'STATUS\\s+DA\\s+CAIXA', 'EXTRATO\\s+DE\\s+CONEXÕES', 'ACS\\s+CONFIGURADO', 'A[CÇ][ÕO]ES\\s+TOMADAS?', 'RESULTADO\\s+FINAL']);
-  const acoes = extractSection(message, 'A[CÇ][ÕO]ES\\s+TOMADAS?', ['RESULTADO\\s+FINAL\\s*/?\\s*ENCAMINHAMENTO', 'RESULTADO\\s+FINAL']);
-  return { Relato: relato, Sinal: sinal, Acoes: acoes };
-}
-function getCaixa(sinal) {
-  const m = String(sinal || '').match(/(?:^|\n|\s)CAIXA\s*:\s*([^\n]+)/i);
-  return m ? m[1].trim() : 'Não identificada';
-}
-function getOnuStatus(message) {
-  const s = extractSection(message, 'SINAL\\s+DA\\s+FIBRA', ['CLIENTE\\s+DOCUMENTADO\\s+NA\\s+CAIXA', 'AÇÕES\\s+TOMADAS', 'RESULTADO\\s+FINAL']);
-  const match = s.match(/(?:^|\s)STATUS\s*:\s*([^\n\r]+)/i);
-  if (!match) return 'Não identificado';
-  const v = norm(match[1]).replace(/[\s_]/g, '-');
-  if (/\bon-?line\b|\bonline\b/.test(v)) return 'Online';
-  if (/\boff-?line\b|\boffline\b/.test(v)) return 'Offline';
-  return match[1].trim();
-}
-function toIsoDate(value) {
-  const raw = String(value ?? '').trim();
-  if (!raw) return '';
-  const brMatch = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})(?:\s|$)/);
-  if (brMatch) {
-    const day = brMatch[1].padStart(2, '0');
-    const month = brMatch[2].padStart(2, '0');
-    let year = brMatch[3];
-    if (year.length === 2) year = (Number(year) >= 70 ? '19' : '20') + year;
-    return `${year}-${month}-${day}`;
-  }
-  const isoMatch = raw.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:\s|T|$)/);
-  if (isoMatch) {
-    return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
-  }
-  return '';
-}
-function csvCell(v) {
-  let s = String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
-  return '"' + s.replace(/"/g, '""') + '"';
-}
-function esc(v) {
-  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function normalizar(texto) {
+  return String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
 }
 
-function getTicketKey(r) {
-  return [norm(r.Abertura), norm(r.Login), norm(r.Cidade), norm(r.Caixa)].filter(Boolean).join('|') || norm(r.Mensagem).slice(0, 80);
-}
-
-function loadLocalObs() {
-  try {
-    const raw = localStorage.getItem(LOCAL_OBS_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    if (parsed && typeof parsed === 'object') obsStore = parsed;
-  } catch (_) {}
-}
-function saveLocalObs() {
-  try {
-    localStorage.setItem(LOCAL_OBS_KEY, JSON.stringify(obsStore));
-  } catch (_) {}
-}
-
-function loadSavedUser() {
-  try {
-    const raw = sessionStorage.getItem(LOCAL_USER_KEY) || localStorage.getItem(LOCAL_USER_KEY);
-    return raw ? JSON.parse(raw) : memoryUser;
-  } catch (_) {
-    return memoryUser;
-  }
-}
-function setSavedUser(u) {
-  currentUser = u;
-  memoryUser = u;
-  try {
-    if (u) {
-      sessionStorage.setItem(LOCAL_USER_KEY, JSON.stringify(u));
-    } else {
-      sessionStorage.removeItem(LOCAL_USER_KEY);
-      localStorage.removeItem(LOCAL_USER_KEY);
+function pegarCampo(linha, candidatos) {
+  const chaves = Object.keys(linha);
+  for (const cand of candidatos) {
+    const alvo = normalizar(cand);
+    const encontrada = chaves.find((k) => normalizar(k) === alvo || normalizar(k).includes(alvo));
+    if (encontrada !== undefined && linha[encontrada] !== undefined && linha[encontrada] !== null) {
+      return String(linha[encontrada]).trim();
     }
-  } catch (_) {}
-  updateAuthUI();
-  if (!currentUser) {
-    openLoginModal();
-    forceOpenLoginModal();
   }
-}
-function updateAuthUI() {
-  const status = $('authStatus');
-  const btn = $('authBtn');
-  if (status) {
-    status.textContent = currentUser ? `Analista: ${currentUser.name}` : 'Não autenticado';
-  }
-  if (btn) {
-    btn.textContent = currentUser ? 'Sair' : 'Entrar';
-  }
+  return "";
 }
 
-function supabaseHeaders(extra = {}) {
-  return {
-    'apikey': SUPABASE_PUBLISHABLE_KEY,
-    'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-    'Content-Type': 'application/json',
-    ...extra
-  };
+function extrairCto(sinalTexto, ctoColuna) {
+  if (ctoColuna) return ctoColuna;
+  const match = String(sinalTexto || "").match(/CAIXA\s*:\s*([^\r\n]+)/i);
+  return match ? match[1].trim() : "";
 }
 
-async function syncSharedObs() {
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return;
-  try {
-    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?select=id,ticket_key,author,time,text&order=id.asc`;
-    const res = await fetch(endpoint, { method: 'GET', headers: supabaseHeaders(), cache: 'no-store' });
-    if (!res.ok) {
-      console.warn('Falha ao sincronizar obs no Supabase:', res.status);
-      return;
-    }
-    const rows = await res.json();
-    if (Array.isArray(rows)) {
-      const grouped = {};
-      for (const r of rows) {
-        if (!r || !r.ticket_key || !r.text) continue;
-        const k = String(r.ticket_key);
-        if (!grouped[k]) grouped[k] = [];
-        grouped[k].push({
-          id: r.id ?? null,
-          author: String(r.author || 'Analista'),
-          time: String(r.time || ''),
-          text: String(r.text || '')
-        });
-      }
-      obsStore = grouped;
-      saveLocalObs();
-      render();
-      if (activeObsRow) renderObsModal(activeObsRow);
-    }
-  } catch (err) {
-    console.warn('Erro de rede ao sincronizar obs:', err);
+function inferirConexao(valorColuna, sinalTexto) {
+  const norm = normalizar(valorColuna);
+  if (["sim", "s", "online", "on-line", "conectado", "ativo", "1", "true"].includes(norm)) {
+    return "Sim";
   }
-}
-
-async function pushSharedObs(key, entry) {
-  const safeKey = String(key || '').trim();
-  if (!safeKey || !entry || !entry.text) return;
-
-  obsStore[safeKey] = Array.isArray(obsStore[safeKey]) ? obsStore[safeKey] : [];
-  obsStore[safeKey].push(entry);
-  saveLocalObs();
-  render();
-  if (activeObsRow) renderObsModal(activeObsRow);
-
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return;
-  try {
-    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: supabaseHeaders({ 'Prefer': 'return=minimal' }),
-      body: JSON.stringify([{
-        ticket_key: safeKey,
-        author: String(entry.author || 'Analista'),
-        time: String(entry.time || ''),
-        text: String(entry.text || '')
-      }])
-    });
-    if (!res.ok) {
-      const errText = await res.text();
-      console.warn('Falha ao salvar obs no Supabase:', res.status, errText);
-      return;
-    }
-    await syncSharedObs();
-  } catch (err) {
-    console.warn('Erro de rede ao salvar obs:', err);
+  if (["nao", "não", "n", "offline", "off-line", "desconectado", "inativo", "0", "false"].includes(norm)) {
+    return "Não";
   }
+  if (/status\s*:\s*on-?line/i.test(sinalTexto)) return "Sim";
+  if (/status\s*:\s*off-?line/i.test(sinalTexto)) return "Não";
+  return "Não";
 }
 
-async function deleteSharedObs(key, index, entry) {
-  const safeKey = String(key || '').trim();
-  if (!safeKey || !Array.isArray(obsStore[safeKey])) return;
-
-  const target = entry || obsStore[safeKey][index];
-  obsStore[safeKey].splice(index, 1);
-  if (!obsStore[safeKey].length) {
-    delete obsStore[safeKey];
-  }
-  saveLocalObs();
-  render();
-  if (activeObsRow) renderObsModal(activeObsRow);
-
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !target) return;
-  try {
-    let endpoint = '';
-    if (target.id !== undefined && target.id !== null) {
-      endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${encodeURIComponent(target.id)}`;
-    } else {
-      const params = new URLSearchParams({
-        ticket_key: `eq.${safeKey}`,
-        text: `eq.${target.text || ''}`
-      });
-      endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?${params.toString()}`;
-    }
-
-    const res = await fetch(endpoint, {
-      method: 'DELETE',
-      headers: supabaseHeaders({ 'Prefer': 'return=minimal' })
-    });
-    if (!res.ok) {
-      const errText = await res.text();
-      console.warn('Falha ao apagar obs no Supabase:', res.status, errText);
-    }
-  } catch (err) {
-    console.warn('Erro de rede ao apagar obs:', err);
-  }
+function inferirOnuStatus(valorColuna, sinalTexto) {
+  const norm = normalizar(valorColuna);
+  if (norm.includes("off")) return "Offline";
+  if (norm.includes("on")) return "Online";
+  if (/status\s*:\s*off-?line|link-?loss/i.test(sinalTexto)) return "Offline";
+  if (/status\s*:\s*on-?line/i.test(sinalTexto)) return "Online";
+  return "Offline";
 }
 
-function openLoginModal(afterAction = null) {
-  pendingAfterLogin = afterAction;
-  if ($('loginError')) $('loginError').textContent = '';
-  if ($('loginUser')) $('loginUser').value = '';
-  if ($('loginPass')) $('loginPass').value = '';
-  if ($('loginModal')) $('loginModal').classList.remove('hidden');
-  if ($('loginUser')) $('loginUser').focus();
-}
-
-function forceCloseLoginModal() {
-  const modal = $('loginModal');
-  if (modal) {
-    modal.classList.add('hidden');
-    modal.style.setProperty('display', 'none', 'important');
-  }
-}
-
-function forceOpenLoginModal() {
-  const modal = $('loginModal');
-  if (modal) {
-    modal.classList.remove('hidden');
-    modal.style.setProperty('display', 'flex', 'important');
-  }
-}
-
-function openObsModal(row) {
-  if (!currentUser) {
-    openLoginModal(() => openObsModal(row));
-    forceOpenLoginModal();
+function processarLinhasPlanilha(linhas) {
+  if (!Array.isArray(linhas) || !linhas.length) {
+    alert("A planilha está vazia ou não contém linhas válidas.");
     return;
   }
-  activeObsRow = row;
-  activeObsKey = getTicketKey(row);
-  if ($('obsModalTitle')) $('obsModalTitle').textContent = `Observações · ${row.Login || 'Sem login'}`;
-  if ($('obsModalMeta')) $('obsModalMeta').textContent = `${row.Cidade || ''} ${row.Caixa ? '· ' + row.Caixa : ''} ${row.Abertura ? '· ' + row.Abertura : ''}`;
-  renderObsModal(row);
-  if ($('obsModal')) $('obsModal').classList.remove('hidden');
-  if ($('obsInput')) $('obsInput').focus();
-}
 
-function closeObsModal() {
-  activeObsKey = '';
-  activeObsRow = null;
-  if ($('obsModal')) $('obsModal').classList.add('hidden');
-}
+  ordens = linhas
+    .map((linha, idx) => {
+      const abertura = pegarCampo(linha, ["abertura", "data abertura", "data_abertura", "data"]);
+      const cidade = pegarCampo(linha, ["cidade", "municipio", "município"]);
+      const colaborador = pegarCampo(linha, ["colaborador", "tecnico", "técnico", "responsavel", "responsável"]);
+      const login = pegarCampo(linha, ["login", "usuario", "usuário", "pppoe"]);
+      const relato = pegarCampo(linha, ["relato do cliente", "relato", "assunto", "mensagem", "descricao", "descrição"]);
+      const sinalFibra = pegarCampo(linha, ["sinal da fibra", "sinal", "fibra", "diagnostico", "diagnóstico", "onu"]);
+      const acoes = pegarCampo(linha, ["acoes tomadas", "ações tomadas", "acoes", "ações", "acao", "ação"]);
+      const obs = pegarCampo(linha, ["observacoes", "observações", "obs", "observacao", "observação"]);
+      const ctoColuna = pegarCampo(linha, ["caixa / cto", "caixa/cto", "caixa", "cto"]);
+      const conexaoColuna = pegarCampo(linha, ["conexao", "conexão", "conectado"]);
+      const onuColuna = pegarCampo(linha, ["onu", "status onu", "onu status"]);
 
-function renderObsModal(row) {
-  const listEl = $('obsList');
-  if (!listEl) return;
-  const key = getTicketKey(row);
-  const items = Array.isArray(obsStore[key]) ? obsStore[key] : [];
-  if (!items.length) {
-    listEl.innerHTML = '<div class="muted">Nenhuma observação registrada para este chamado.</div>';
-    return;
-  }
-  listEl.innerHTML = items.map((it, idx) => `
-    <div class="obs-item">
-      <div class="obs-head">
-        <b>${esc(it.author || 'Analista')}</b>
-        <div class="obs-actions">
-          <span>${esc(it.time || '')}</span>
-          <button type="button" class="btn-del-obs" data-idx="${idx}" title="Apagar observação">Apagar</button>
-        </div>
-      </div>
-      <div class="obs-body">${esc(it.text || '')}</div>
-    </div>
-  `).join('');
-
-  listEl.querySelectorAll('.btn-del-obs').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      if (!currentUser) {
-        openLoginModal(() => renderObsModal(row));
-        forceOpenLoginModal();
-        return;
-      }
-      const idx = Number(btn.getAttribute('data-idx'));
-      const targetItem = items[idx];
-      if (Number.isNaN(idx) || !targetItem) return;
-      await deleteSharedObs(key, idx, targetItem);
-    });
-  });
-}
-
-function formatObsCell(r) {
-  const items = Array.isArray(obsStore[r._key]) ? obsStore[r._key] : [];
-  const last = items.length ? items[items.length - 1] : null;
-  const summary = last ? `${esc(last.author)}: ${esc(last.text)} (${items.length})` : '<span class="muted">+ Descrever obs</span>';
-  return `<button type="button" class="obs-btn" data-key="${esc(r._key)}">${summary}</button>`;
-}
-
-function setSearchOpen(open) {
-  searchExpanded = Boolean(open);
-  $('searchBox').classList.toggle('open', searchExpanded);
-  if (searchExpanded) $('search').focus();
-}
-function setFiltersOpen(open) {
-  filtersExpanded = Boolean(open);
-  $('filterPanel').classList.toggle('hidden', !filtersExpanded);
-  $('toggleFilters').textContent = filtersExpanded ? 'Ocultar filtros avançados' : 'Exibir filtros avançados';
-}
-function renderCornerAlerts(rows) {
-  const box = $('cornerAlerts'), body = $('cornerBody');
-  if (!rows.length) { box.classList.add('hidden'); body.innerHTML = ''; return; }
-  const groups = new Map();
-  rows.forEach(r => {
-    const c = String(r.Caixa || '').trim();
-    if (!c || norm(c) === 'nao identificada') return;
-    const key = norm(c);
-    if (!groups.has(key)) groups.set(key, { caixa: c, calls: [] });
-    groups.get(key).calls.push(r);
-  });
-  const multiCtos = [...groups.values()].filter(g => g.calls.length >= CTO_MULTI_MIN).sort((a, b) => b.calls.length - a.calls.length);
-  if (!multiCtos.length) { box.classList.add('hidden'); body.innerHTML = ''; return; }
-  box.classList.remove('hidden');
-  const activeCaixa = norm($('fCaixa').value);
-  body.innerHTML = `<div class="corner-group"><div class="corner-title">Caixas com múltiplos chamados</div>${multiCtos.map(g => {
-    const active = activeCaixa && activeCaixa === norm(g.caixa);
-    return `<button type="button" class="corner-item warn ${active ? 'active' : ''}" data-caixa="${esc(g.caixa)}"><b>${g.calls.length} chamados</b><span>${esc(g.caixa)}</span></button>`;
-  }).join('')}</div>`;
-  body.querySelectorAll('.corner-item').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const target = btn.getAttribute('data-caixa') || '';
-      if (!target) return;
-      $('fCaixa').value = norm($('fCaixa').value) === norm(target) ? '' : target;
-      render();
-    });
-  });
-}
-function render() {
-  const q = norm($('search')?.value || '');
-  const f = {
-    conexao: $('fConexao')?.value || '',
-    onu: $('fOnu')?.value || '',
-    de: $('fAberturaDe')?.value || '',
-    ate: $('fAberturaAte')?.value || '',
-    cidade: norm($('fCidade')?.value || ''),
-    caixa: norm($('fCaixa')?.value || '')
-  };
-  const rows = allRows.filter(r => {
-    const dateOk = (!f.de || (r.AberturaIso && r.AberturaIso >= f.de)) && (!f.ate || (r.AberturaIso && r.AberturaIso <= f.ate));
-    const checks = (!f.conexao || norm(r['Status conexão']) === norm(f.conexao)) && (!f.onu || r.Onu === f.onu) && dateOk && (!f.cidade || norm(r.Cidade).includes(f.cidade)) && (!f.caixa || norm(r.Caixa).includes(f.caixa));
-    const obsText = (obsStore[r._key] || []).map(x => `${x.author} ${x.text}`).join(' ');
-    const search = !q || [r.Cidade, r.Login, r.Colaborador, r.Relato, r.Sinal, r.Acoes, r.Caixa, r.Abertura, obsText].some(v => norm(v).includes(q));
-    return checks && search;
-  });
-  visibleRows = rows;
-  renderCornerAlerts(rows);
-  if ($('shown')) $('shown').textContent = `${rows.length} de ${allRows.length} chamados`;
-  if ($('matches')) $('matches').textContent = rows.length;
-  if ($('export')) $('export').disabled = !rows.length;
-  const body = $('tbody');
-  if (!body) return;
-  if (!rows.length) {
-    body.innerHTML = '<tr><td colspan="8" class="empty">Nenhum chamado corresponde aos filtros.</td></tr>';
-    return;
-  }
-  body.innerHTML = rows.map(r => `<tr><td class="muted">${esc(r.Abertura)}</td><td class="city">${esc(r.Cidade)}</td><td class="muted">${esc(r.Colaborador)}</td><td class="mono">${esc(r.Login)}</td><td class="sectioncell"><div class="sectiontext">${esc(r.Relato)}</div></td><td class="sectioncell"><div class="sectiontext">${esc(r.Sinal)}</div></td><td class="sectioncell"><div class="sectiontext">${esc(r.Acoes)}</div></td><td class="obscell">${formatObsCell(r)}</td></tr>`).join('');
-  body.querySelectorAll('.obs-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const k = btn.getAttribute('data-key') || '';
-      const row = allRows.find(item => item._key === k);
-      if (row) openObsModal(row);
-    });
-  });
-}
-function setupFilters() {
-  ['fConexao', 'fOnu', 'fAberturaDe', 'fAberturaAte', 'fCidade', 'fCaixa', 'search', 'toggleSearch', 'toggleFilters'].forEach(id => {
-    if ($(id)) $(id).disabled = false;
-  });
-}
-
-function processRows(matrix) {
-  if (!matrix.length) throw Error('A planilha está vazia.');
-  const first = (matrix[0] || []).map(v => String(v ?? '').trim());
-  const headerNorm = first.map(norm);
-  const hasHeader = headerNorm.some(v => ['abertura', 'status', 'cidade', 'colaborador', 'login', 'mensagem', 'mensagens', 'status conexao', 'status de conexao'].includes(v));
-  let rows = hasHeader ? matrix.slice(1) : matrix;
-  let idx;
-  if (hasHeader) {
-    const find = (names) => { for (const n of names) { const i = headerNorm.indexOf(norm(n)); if (i >= 0) return i; } return -1; };
-    idx = { Abertura: find(['Abertura']), Cliente: find(['Cliente']), Cidade: find(['Cidade']), Colaborador: find(['Colaborador']), Conexao: find(['Status conexão', 'Status de conexão']), Mensagem: find(['Mensagem', 'Mensagens']), Login: find(['Login']) };
-    if (idx.Conexao < 0 || idx.Mensagem < 0) throw Error('Não localizei as colunas nas posições esperadas. Confira se a coluna Status conexão e Mensagem existem.');
-  } else if (first.length >= 8) {
-    idx = { Abertura: 0, Cliente: 2, Cidade: 3, Colaborador: 4, Conexao: 5, Mensagem: 6, Login: 7 };
-  } else {
-    idx = { Abertura: 0, Cidade: 2, Colaborador: 3, Conexao: 4, Mensagem: 5, Login: 6 };
-  }
-  const val = (row, i) => i >= 0 ? String(row[i] ?? '') : '';
-  allRows = rows.filter(row => row.some(v => String(v ?? '').trim() !== '')).map(row => {
-    const o = { Abertura: val(row, idx.Abertura), Cidade: val(row, idx.Cidade), Colaborador: val(row, idx.Colaborador), 'Status conexão': val(row, idx.Conexao), Mensagem: val(row, idx.Mensagem), Login: val(row, idx.Login) };
-    const parts = parseMessage(o.Mensagem);
-    o.Relato = parts.Relato; o.Sinal = parts.Sinal; o.Acoes = parts.Acoes;
-    o.AberturaIso = toIsoDate(o.Abertura);
-    o.Onu = getOnuStatus(o.Mensagem);
-    o.Caixa = getCaixa(o.Sinal);
-    o._key = getTicketKey(o);
-    return o;
-  });
-  const connected = allRows.filter(r => norm(r['Status conexão']) === 'sim').length;
-  const offlineOnu = allRows.filter(r => r.Onu === 'Offline').length;
-  $('total').textContent = allRows.length;
-  $('sim').textContent = connected;
-  $('onuOffline').textContent = offlineOnu;
-  setupFilters();
-  render();
-  syncSharedObs();
-}
-
-function parseCSV(text) {
-  const rows = []; let row = [], field = '', quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i], n = text[i + 1];
-    if (quoted) {
-      if (c === '"' && n === '"') { field += '"'; i++; }
-      else if (c === '"') { quoted = false; }
-      else { field += c; }
-    } else if (c === '"') { quoted = true; }
-    else if (c === ';') { row.push(field); field = ''; }
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && n === '\n') i++;
-      row.push(field); field = '';
-      if (row.some(v => String(v).trim() !== '')) rows.push(row);
-      row = [];
-    } else { field += c; }
-  }
-  row.push(field);
-  if (row.some(v => String(v).trim() !== '')) rows.push(row);
-  return rows;
-}
-
-async function loadFile(file) {
-  try {
-    if (!window.XLSX) throw Error('A biblioteca de leitura não carregou. Verifique a conexão com a internet e atualize a página.');
-    let matrix;
-    if (file.name.toLowerCase().endsWith('.csv')) {
-      const text = await file.text();
-      matrix = parseCSV(text.replace(/^\uFEFF/, ''));
-    } else {
-      const data = await file.arrayBuffer();
-      const wb = XLSX.read(data, { type: 'array', raw: false, cellDates: false });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false, blankrows: false });
-    }
-    processRows(matrix);
-  } catch (e) {
-    alert('Não foi possível ler a planilha: ' + e.message);
-  }
-}
-
-if ($('file')) $('file').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ''; });
-const drop = $('drop');
-if (drop) {
-  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
-  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('drag'); if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]); });
-}
-if ($('toggleSearch')) $('toggleSearch').addEventListener('click', () => setSearchOpen(!searchExpanded));
-if ($('toggleFilters')) $('toggleFilters').addEventListener('click', () => setFiltersOpen(!filtersExpanded));
-if ($('toggleCorner')) $('toggleCorner').addEventListener('click', () => {
-  cornerMinimized = !cornerMinimized;
-  $('cornerBody').classList.toggle('hidden', cornerMinimized);
-  $('toggleCorner').textContent = cornerMinimized ? 'Expandir' : 'Minimizar';
-});
-if ($('search')) $('search').addEventListener('input', render);
-['fConexao', 'fOnu', 'fAberturaDe', 'fAberturaAte'].forEach(id => { if ($(id)) $(id).addEventListener('change', render); });
-['fCidade', 'fCaixa'].forEach(id => { if ($(id)) $(id).addEventListener('input', render); });
-if ($('clearFilters')) $('clearFilters').addEventListener('click', () => {
-  ['fConexao', 'fOnu', 'fAberturaDe', 'fAberturaAte', 'fCidade', 'fCaixa'].forEach(id => { if ($(id)) $(id).value = ''; });
-  if ($('search')) $('search').value = '';
-  render();
-});
-
-if ($('export')) $('export').addEventListener('click', () => {
-  if (!visibleRows.length) return;
-  const lines = [
-    ['Abertura', 'Cidade', 'Colaborador', 'Login', 'Relato do cliente', 'Sinal da fibra', 'Ações tomadas', 'Observações'].map(csvCell).join(';'),
-    ...visibleRows.map(r => {
-      const obsText = (obsStore[r._key] || []).map(o => `[${o.time || ''}] ${o.author || ''}: ${o.text || ''}`).join(' | ');
-      return [r.Abertura, r.Cidade, r.Colaborador, r.Login, r.Relato, r.Sinal, r.Acoes, obsText].map(csvCell).join(';');
+      return {
+        id: Date.now() + idx,
+        abertura,
+        cidade,
+        colaborador,
+        login,
+        relato,
+        conexao: inferirConexao(conexaoColuna, sinalFibra),
+        onuStatus: inferirOnuStatus(onuColuna, sinalFibra),
+        cto: extrairCto(sinalFibra, ctoColuna),
+        sinalFibra,
+        acoes,
+        obs
+      };
     })
+    .filter((item) => item.login || item.cidade || item.relato || item.abertura);
+
+  limparFiltros();
+}
+
+function carregarArquivoPlanilha(file) {
+  if (!file) return;
+
+  const nome = file.name.toLowerCase();
+  const isExcel = nome.endsWith(".xlsx") || nome.endsWith(".xls");
+  const isCsv = nome.endsWith(".csv");
+
+  if (!isExcel && !isCsv) {
+    alert("Formato não suportado. Use .xlsx, .xls ou .csv");
+    return;
+  }
+
+  if (typeof XLSX === "undefined") {
+    alert("Biblioteca XLSX não carregada. Verifique o acesso à internet ou o script no <head>.");
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const data = ev.target?.result;
+      const workbook = isExcel
+        ? XLSX.read(data, { type: "array" })
+        : XLSX.read(data, { type: "string", raw: false });
+
+      const primeiraAba = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[primeiraAba];
+      const linhas = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+      processarLinhasPlanilha(linhas);
+    } catch (err) {
+      console.error(err);
+      alert("Erro ao ler a planilha: " + (err?.message || err));
+    }
+  };
+
+  if (isExcel) {
+    reader.readAsArrayBuffer(file);
+  } else {
+    reader.readAsText(file, "UTF-8");
+  }
+}
+
+el.fileInput.addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  carregarArquivoPlanilha(file);
+  e.target.value = "";
+});
+
+if (el.dropzone) {
+  ["dragenter", "dragover"].forEach((evtName) => {
+    el.dropzone.addEventListener(evtName, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.dropzone.classList.add("dragover");
+    });
+  });
+
+  ["dragleave", "drop"].forEach((evtName) => {
+    el.dropzone.addEventListener(evtName, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.dropzone.classList.remove("dragover");
+    });
+  });
+
+  el.dropzone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer?.files?.[0];
+    carregarArquivoPlanilha(file);
+  });
+}
+
+function obterFiltradas() {
+  const qBusca = normalizar(state.busca);
+  const qCidade = normalizar(state.cidade);
+  const qCto = normalizar(state.cto);
+  const qColab = normalizar(state.colaborador);
+  const qCausa = normalizar(state.causa);
+
+  return ordens.filter((item) => {
+    if (state.conexao && item.conexao !== state.conexao) return false;
+    if (state.onu && state.onu !== "Todas" && item.onuStatus !== state.onu) return false;
+    if (qCidade && !normalizar(item.cidade).includes(qCidade)) return false;
+    if (qCto && !normalizar(`${item.cto} ${item.sinalFibra}`).includes(qCto)) return false;
+    if (qColab && !normalizar(item.colaborador).includes(qColab)) return false;
+    if (qCausa && !normalizar(item.sinalFibra).includes(qCausa)) return false;
+
+    if (state.obsFiltro === "com-obs" && !item.obs.trim()) return false;
+    if (state.obsFiltro === "sem-obs" && item.obs.trim()) return false;
+
+    if (qBusca) {
+      const agregado = normalizar([
+        item.login,
+        item.cidade,
+        item.colaborador,
+        item.cto,
+        item.relato,
+        item.sinalFibra,
+        item.acoes,
+        item.obs
+      ].join(" "));
+      if (!agregado.includes(qBusca)) return false;
+    }
+
+    return true;
+  });
+}
+
+function atualizarMetricas(filtradas) {
+  const total = ordens.length;
+  const connSim = ordens.filter((o) => o.conexao === "Sim").length;
+  const onuOffline = ordens.filter((o) => o.onuStatus === "Offline").length;
+
+  el.countTotal.textContent = total;
+  el.countConnSim.textContent = connSim;
+  el.countOnuOffline.textContent = onuOffline;
+  el.countFiltered.textContent = filtradas.length;
+  el.resultsCounter.innerHTML = `<strong>${filtradas.length}</strong> de <strong>${total}</strong> chamados`;
+}
+
+function renderChips() {
+  const chips = [];
+
+  if (state.busca) chips.push({ key: "busca", label: `Busca: "${state.busca}"` });
+  if (state.conexao) chips.push({ key: "conexao", label: `Conexão: ${state.conexao}` });
+  if (state.onu && state.onu !== "Todas") chips.push({ key: "onu", label: `ONU: ${state.onu}` });
+  if (state.cidade) chips.push({ key: "cidade", label: `Cidade: ${state.cidade}` });
+  if (state.cto) chips.push({ key: "cto", label: `CTO: ${state.cto}` });
+  if (state.colaborador) chips.push({ key: "colaborador", label: `Colaborador: ${state.colaborador}` });
+  if (state.causa) chips.push({ key: "causa", label: `Causa: ${state.causa}` });
+  if (state.obsFiltro) chips.push({ key: "obsFiltro", label: `Obs: ${state.obsFiltro}` });
+
+  el.activeFiltersBar.innerHTML = chips
+    .map(
+      (c) => `
+      <span class="filter-chip">
+        ${c.label}
+        <button type="button" data-clear-key="${c.key}" title="Remover filtro">×</button>
+      </span>
+    `
+    )
+    .join("");
+
+  el.activeFiltersBar.querySelectorAll("button[data-clear-key]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.clearKey;
+      state[key] = key === "onu" ? "Todas" : "";
+      sincronizarInputsComEstado();
+      render();
+    });
+  });
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function renderTabela(filtradas) {
+  if (!filtradas.length) {
+    el.tbody.innerHTML = `
+      <tr>
+        <td colspan="8" class="empty-row">Nenhuma ordem de serviço encontrada com os filtros atuais.</td>
+      </tr>
+    `;
+    return;
+  }
+
+  el.tbody.innerHTML = filtradas
+    .map(
+      (item) => `
+      <tr>
+        <td>${escapeHtml(item.abertura)}</td>
+        <td><strong>${escapeHtml(item.cidade)}</strong></td>
+        <td>${escapeHtml(item.colaborador)}</td>
+        <td>${escapeHtml(item.login)}</td>
+        <td>${escapeHtml(item.relato)}</td>
+        <td><pre class="fiber-pre">${escapeHtml(item.sinalFibra)}</pre></td>
+        <td>${escapeHtml(item.acoes)}</td>
+        <td>
+          <div class="obs-box">
+            ${item.obs ? `<div class="obs-saved">${escapeHtml(item.obs)}</div>` : ""}
+            <button type="button" class="btn-obs" data-obs-id="${item.id}">
+              ${item.obs ? "Editar obs" : "+ Descrever obs"}
+            </button>
+          </div>
+        </td>
+      </tr>
+    `
+    )
+    .join("");
+
+  el.tbody.querySelectorAll("button[data-obs-id]").forEach((btn) => {
+    btn.addEventListener("click", () => abrirModalObs(Number(btn.dataset.obsId)));
+  });
+}
+
+function sincronizarInputsComEstado() {
+  el.busca.value = state.busca;
+  el.conexao.value = state.conexao;
+  el.onu.value = state.onu;
+  el.cidade.value = state.cidade;
+  el.cto.value = state.cto;
+  el.colaborador.value = state.colaborador;
+  el.causa.value = state.causa;
+  el.obsFiltro.value = state.obsFiltro;
+}
+
+function limparFiltros() {
+  state.busca = "";
+  state.conexao = "";
+  state.onu = "Todas";
+  state.cidade = "";
+  state.cto = "";
+  state.colaborador = "";
+  state.causa = "";
+  state.obsFiltro = "";
+  sincronizarInputsComEstado();
+  render();
+}
+
+function render() {
+  const filtradas = obterFiltradas();
+  atualizarMetricas(filtradas);
+  renderChips();
+  renderTabela(filtradas);
+}
+
+[el.busca, el.cidade, el.cto, el.colaborador, el.causa].forEach((input) => {
+  input.addEventListener("input", () => {
+    state.busca = el.busca.value;
+    state.cidade = el.cidade.value;
+    state.cto = el.cto.value;
+    state.colaborador = el.colaborador.value;
+    state.causa = el.causa.value;
+    render();
+  });
+});
+
+[el.conexao, el.onu, el.obsFiltro].forEach((select) => {
+  select.addEventListener("change", () => {
+    state.conexao = el.conexao.value;
+    state.onu = el.onu.value;
+    state.obsFiltro = el.obsFiltro.value;
+    render();
+  });
+});
+
+el.btnLimpar.addEventListener("click", limparFiltros);
+el.btnBuscar.addEventListener("click", render);
+
+el.btnToggleAvancados.addEventListener("click", () => {
+  const isHidden = el.advancedFilters.classList.toggle("hidden");
+  el.btnToggleAvancados.textContent = isHidden
+    ? "Exibir filtros avançados"
+    : "Ocultar filtros avançados";
+});
+
+document.querySelectorAll(".metric-pill[data-preset]").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    const preset = pill.dataset.preset;
+    limparFiltros();
+    if (preset === "conn-sim") {
+      state.conexao = "Sim";
+    } else if (preset === "onu-offline") {
+      state.onu = "Offline";
+    }
+    sincronizarInputsComEstado();
+    render();
+  });
+});
+
+function abrirModalObs(id) {
+  const ordem = ordens.find((o) => o.id === id);
+  if (!ordem) return;
+  state.editingId = id;
+  el.obsModalLogin.textContent = `Login: ${ordem.login} · Cidade: ${ordem.cidade}`;
+  el.obsTextarea.value = ordem.obs || "";
+  el.obsModal.showModal();
+}
+
+el.btnCancelObs.addEventListener("click", () => el.obsModal.close());
+
+el.obsForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const ordem = ordens.find((o) => o.id === state.editingId);
+  if (ordem) {
+    ordem.obs = el.obsTextarea.value.trim();
+  }
+  el.obsModal.close();
+  render();
+});
+
+el.btnExportar.addEventListener("click", () => {
+  const filtradas = obterFiltradas();
+  const cabecalho = ["Abertura", "Cidade", "Colaborador", "Login", "Relato", "Acoes", "Observacoes"];
+  const linhas = [
+    cabecalho.join(";"),
+    ...filtradas.map((o) =>
+      [o.abertura, o.cidade, o.colaborador, o.login, o.relato, o.acoes, o.obs]
+        .map((v) => `"${String(v || "").replaceAll('"', '""')}"`)
+        .join(";")
+    )
   ];
-  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(["\uFEFF" + linhas.join("\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
+  const a = document.createElement("a");
   a.href = url;
-  a.download = 'ordens_sem_acesso_filtradas.csv';
+  a.download = "ordens_sem_acesso_filtradas.csv";
   a.click();
   URL.revokeObjectURL(url);
 });
 
-if ($('authBtn')) $('authBtn').addEventListener('click', () => {
-  if (currentUser) {
-    setSavedUser(null);
-  } else {
-    openLoginModal();
-    forceOpenLoginModal();
-  }
-});
-
-if ($('loginForm')) $('loginForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const u = String($('loginUser')?.value || '').trim().toLowerCase();
-  const p = String($('loginPass')?.value || '').trim();
-  const found = NOC_USERS.find(item => String(item.user || '').trim().toLowerCase() === u && String(item.pass || '') === p);
-
-  if (!found) {
-    if ($('loginError')) $('loginError').textContent = 'Usuário ou senha inválidos.';
-    return;
-  }
-
-  if ($('loginError')) $('loginError').textContent = '';
-  const next = pendingAfterLogin;
-  pendingAfterLogin = null;
-  setSavedUser({ user: found.user, name: found.name });
-  forceCloseLoginModal();
-
-  syncSharedObs().catch(() => {});
-  if (typeof next === 'function') next();
-});
-
-if ($('obsClose')) $('obsClose').addEventListener('click', closeObsModal);
-if ($('obsForm')) $('obsForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  if (!activeObsKey || !activeObsRow) return;
-  if (!currentUser) {
-    openLoginModal(() => { $('obsInput')?.focus(); });
-    forceOpenLoginModal();
-    return;
-  }
-  const txt = String($('obsInput')?.value || '').trim();
-  if (!txt) return;
-  const now = new Date();
-  const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · ' + now.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-  const entry = { author: currentUser.name, time, text: txt };
-  if ($('obsInput')) $('obsInput').value = '';
-  await pushSharedObs(activeObsKey, entry);
-});
-
-loadLocalObs();
-updateAuthUI();
-if (!currentUser) {
-  openLoginModal();
-  forceOpenLoginModal();
-} else {
-  forceCloseLoginModal();
-  syncSharedObs().catch(() => {});
-}
-setInterval(() => {
-  syncSharedObs().catch(() => {});
-}, 15000);
+render();
