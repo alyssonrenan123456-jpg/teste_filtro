@@ -262,6 +262,61 @@ html, body {
   cursor: not-allowed;
 }
 
+.quick-filters-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(130px, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+@media (max-width: 820px) {
+  .quick-filters-bar {
+    grid-template-columns: repeat(2, minmax(130px, 1fr));
+  }
+}
+
+.quick-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.quick-field label {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.quick-field input,
+.quick-field select {
+  width: 100%;
+  min-width: 0;
+  background: var(--surface-strong);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 0.8rem;
+  outline: none;
+  color-scheme: dark;
+}
+
+.quick-field input:focus,
+.quick-field select:focus {
+  border-color: var(--accent-cyan);
+}
+
+.quick-field input:disabled,
+.quick-field select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-sm {
+  padding: 6px 10px;
+  font-size: 0.76rem;
+}
+
 .filter-panel {
   border-top: 1px solid var(--border);
   padding-top: 10px;
@@ -463,10 +518,12 @@ tbody tr:hover {
 }
 
 /* Caixa flutuante arrastável de Alertas de CTO */
-.floating-alerts {
+#cornerAlerts.floating-alerts {
   position: fixed;
   top: 145px;
   right: 22px;
+  transform: none !important;
+  will-change: left, top;
   width: 270px;
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 170px);
