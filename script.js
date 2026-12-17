@@ -6,7 +6,7 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_cofuf63hvrFs-ZIPpp5fMA_uTjPz1-z
 const SUPABASE_TABLE = 'ticket_obs';
 
 const NOC_USERS = [
-{ user: 'alysson@ultra', pass: 'Ultr@Net01', name: 'Alysson Cordeiro' },
+  { user: 'alysson@ultra', pass: 'Ultr@Net01', name: 'Alysson Cordeiro' },
   { user: 'joao@ultra', pass: '123456', name: 'João Fretes' },
   { user: 'gustavo@ultra', pass: 'Ultr@Net03', name: 'Gustavo Menegatt' },
   { user: 'adriel@ultra', pass: 'Ultr@Net04', name: 'Adriel Barbosa' },
