@@ -4,11 +4,511 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Painel NOC · Ordens sem acesso</title>
-  <link rel="stylesheet" href="styles.css" />
+  <style>
+    :root {
+      --bg-page: #060811;
+      --bg-glass: rgba(16, 20, 38, 0.84);
+      --bg-input: rgba(8, 11, 22, 0.92);
+      --bg-header-th: #0e1326;
+      --border-subtle: rgba(148, 163, 184, 0.2);
+      --border-accent: rgba(124, 58, 237, 0.48);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent-purple: #7c3aed;
+      --accent-blue: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-red: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden; /* Apenas a área das O.S. faz scroll */
+      background:
+        radial-gradient(circle at 12% 18%, rgba(124, 58, 237, 0.18), transparent 36%),
+        radial-gradient(circle at 88% 12%, rgba(56, 189, 248, 0.13), transparent 34%),
+        var(--bg-page);
+      color: var(--text-main);
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .noc-app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+      padding: 12px 16px;
+      gap: 10px;
+    }
+
+    .noc-header,
+    .noc-controls,
+    .results-meta {
+      flex-shrink: 0;
+    }
+
+    /* Cabeçalho */
+    .noc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .header-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent-blue);
+      box-shadow: 0 0 10px var(--accent-blue);
+      flex-shrink: 0;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title-row h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .badge-version {
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(124, 58, 237, 0.25);
+      color: #c4b5fd;
+      border: 1px solid rgba(124, 58, 237, 0.45);
+    }
+
+    .subtitle {
+      margin: 2px 0 0;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .header-metrics {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .metric-pill {
+      border: 1px solid var(--border-subtle);
+      background: rgba(15, 23, 42, 0.85);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+
+    .metric-pill:hover {
+      border-color: var(--accent-blue);
+    }
+
+    .metric-success strong {
+      color: var(--accent-green);
+    }
+
+    .metric-danger strong {
+      color: var(--accent-red);
+    }
+
+    .metric-info strong {
+      color: var(--accent-blue);
+    }
+
+    .analyst-label {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-left: 4px;
+    }
+
+    .analyst-label strong {
+      color: var(--text-main);
+    }
+
+    button {
+      font-family: inherit;
+    }
+
+    .btn-primary {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: none;
+      background: linear-gradient(135deg, var(--accent-purple), #4f46e5);
+      color: #fff;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.12);
+    }
+
+    .btn-dark,
+    .btn-outline,
+    .btn-clear {
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(15, 23, 42, 0.9);
+      color: var(--text-main);
+      font-size: 0.84rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-dark:hover,
+    .btn-outline:hover,
+    .btn-clear:hover {
+      border-color: var(--accent-blue);
+    }
+
+    /* Importação e filtros */
+    .noc-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .import-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .dropzone {
+      flex: 1;
+      min-width: 260px;
+      height: 38px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px dashed rgba(148, 163, 184, 0.35);
+      background: rgba(13, 18, 34, 0.78);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--accent-purple);
+      color: var(--text-main);
+    }
+
+    .action-buttons {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .filters-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-accent);
+    }
+
+    .filter-input,
+    .filter-select {
+      width: 100%;
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 0.86rem;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .filter-input:focus,
+    .filter-select:focus {
+      border-color: var(--accent-purple);
+      box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.25);
+    }
+
+    .filter-grid {
+      display: grid;
+      grid-template-columns: minmax(120px, 0.8fr) minmax(120px, 0.8fr) minmax(160px, 1.25fr) minmax(160px, 1.25fr) auto;
+      gap: 10px;
+      align-items: end;
+    }
+
+    .filter-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .filter-field label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+
+    .filter-actions {
+      display: flex;
+      align-items: center;
+    }
+
+    .advanced-filters {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(150px, 1fr));
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .active-filters-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .active-filters-bar:empty {
+      display: none;
+    }
+
+    .filter-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      background: rgba(124, 58, 237, 0.22);
+      border: 1px solid rgba(124, 58, 237, 0.45);
+      color: #e9d5ff;
+    }
+
+    .filter-chip button {
+      background: none;
+      border: none;
+      color: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0;
+      line-height: 1;
+    }
+
+    .results-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      padding: 0 2px;
+    }
+
+    /* Única área com rolagem */
+    .os-scroll-area {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: auto;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(10, 14, 28, 0.88);
+    }
+
+    .os-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    .os-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--bg-header-th);
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      white-space: nowrap;
+    }
+
+    .os-table tbody td {
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+      vertical-align: top;
+    }
+
+    .os-table tbody tr:hover {
+      background: rgba(124, 58, 237, 0.08);
+    }
+
+    .fiber-pre {
+      margin: 0;
+      white-space: pre-line;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.74rem;
+      line-height: 1.38;
+      color: #cbd5e1;
+      max-width: 290px;
+    }
+
+    .obs-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 170px;
+      max-width: 240px;
+    }
+
+    .obs-saved {
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: rgba(124, 58, 237, 0.18);
+      border: 1px solid rgba(124, 58, 237, 0.4);
+      color: #e9d5ff;
+      font-size: 0.76rem;
+      line-height: 1.35;
+    }
+
+    .btn-obs {
+      align-self: flex-start;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.85);
+      color: var(--text-main);
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+
+    .btn-obs:hover {
+      border-color: var(--accent-purple);
+    }
+
+    .empty-row {
+      text-align: center;
+      padding: 28px 12px !important;
+      color: var(--text-muted);
+    }
+
+    .obs-modal {
+      border: 1px solid var(--border-accent);
+      border-radius: 12px;
+      background: #11162a;
+      color: var(--text-main);
+      padding: 0;
+      max-width: 420px;
+      width: 92%;
+    }
+
+    .obs-modal::backdrop {
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(3px);
+    }
+
+    .obs-modal-content {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px;
+    }
+
+    .obs-modal-content h3 {
+      margin: 0;
+      font-size: 1rem;
+    }
+
+    .obs-modal-sub {
+      margin: 0;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    #obs-textarea {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-input);
+      color: var(--text-main);
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 0.85rem;
+      resize: vertical;
+    }
+
+    .obs-modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    @media (max-width: 960px) {
+      .filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .filter-actions {
+        grid-column: 1 / -1;
+        justify-content: flex-end;
+      }
+
+      .advanced-filters {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
 </head>
 <body>
   <div class="noc-app">
-    <!-- Cabeçalho fixo -->
     <header class="noc-header">
       <div class="header-title">
         <span class="status-dot"></span>
@@ -39,7 +539,6 @@
       </div>
     </header>
 
-    <!-- Barra de importação e filtros (fixa) -->
     <section class="noc-controls">
       <div class="import-bar">
         <label class="dropzone" for="file-input">
@@ -112,7 +611,6 @@
           </div>
         </div>
 
-        <!-- Filtros avançados (ocultos por padrão) -->
         <div class="advanced-filters hidden" id="advanced-filters">
           <div class="filter-field">
             <label for="filtro-colaborador">Colaborador</label>
@@ -146,13 +644,11 @@
       </form>
     </section>
 
-    <!-- Resumo dos resultados -->
     <div class="results-meta">
       <span id="results-counter"><strong>0</strong> de <strong>0</strong> chamados</span>
       <span>Clique em "+ Descrever obs" para gerenciar observações</span>
     </div>
 
-    <!-- ÚNICA área com rolagem -->
     <main class="os-scroll-area" id="os-scroll-area">
       <table class="os-table">
         <thead>
@@ -172,7 +668,6 @@
     </main>
   </div>
 
-  <!-- Modal simples para adicionar/editar observação -->
   <dialog id="obs-modal" class="obs-modal">
     <form method="dialog" id="obs-form" class="obs-modal-content">
       <h3>Observação do chamado</h3>
