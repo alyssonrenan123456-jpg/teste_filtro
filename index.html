@@ -141,15 +141,16 @@
           </table>
         </div>
       </section>
-
-      <aside class="glass-card sidebar-alerts hidden" id="cornerAlerts">
-        <div class="corner-header">
-          <span>Alertas de CTO</span>
-          <button type="button" class="btn-mini" id="toggleCorner">Minimizar</button>
-        </div>
-        <div class="corner-body" id="cornerBody"></div>
-      </aside>
     </main>
+
+    <!-- Caixa flutuante arrastável de Alertas de CTO -->
+    <aside class="glass-card floating-alerts hidden" id="cornerAlerts">
+      <div class="corner-header drag-handle" id="cornerDragHandle" title="Arraste para mover pela tela">
+        <span>⋮⋮ Alertas de CTO</span>
+        <button type="button" class="btn-mini" id="toggleCorner">Minimizar</button>
+      </div>
+      <div class="corner-body" id="cornerBody"></div>
+    </aside>
 
     <footer class="glass-card footer">
       <span class="muted" id="footerVersion">Ordens sem acesso · v2.2.2</span>
