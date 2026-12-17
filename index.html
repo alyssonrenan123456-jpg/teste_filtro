@@ -62,34 +62,46 @@
 
         <div class="toolbar-actions">
           <button type="button" class="btn btn-ghost" id="toggleSearch" disabled>Buscar</button>
-          <button type="button" class="btn btn-ghost" id="toggleFilters" disabled>Exibir filtros avançados</button>
+          <button type="button" class="btn btn-ghost" id="toggleFilters" disabled>Mais filtros</button>
           <button type="button" class="btn btn-primary" id="export" disabled>Exportar CSV</button>
         </div>
       </div>
 
-      <div class="search-box" id="searchBox">
-        <input type="text" id="search" placeholder="Filtrar por login, cidade, colaborador, caixa, abertura ou texto da mensagem..." disabled />
+      <div class="search-box open" id="searchBox">
+        <input type="text" id="search" placeholder="Busca rápida: login, cidade, colaborador, CTO/caixa, mensagem ou obs..." disabled />
+      </div>
+
+      <div class="quick-filters-bar">
+        <div class="quick-field">
+          <label for="fConexao">Conexão</label>
+          <select id="fConexao" disabled>
+            <option value="">Todas</option>
+            <option value="Sim">Sim</option>
+            <option value="Não">Não</option>
+          </select>
+        </div>
+        <div class="quick-field">
+          <label for="fOnu">ONU</label>
+          <select id="fOnu" disabled>
+            <option value="">Todas</option>
+            <option value="Online">Online</option>
+            <option value="Offline">Offline</option>
+            <option value="Não identificado">Não identificado</option>
+          </select>
+        </div>
+        <div class="quick-field">
+          <label for="fCidade">Cidade</label>
+          <input type="text" id="fCidade" placeholder="Cidade..." disabled />
+        </div>
+        <div class="quick-field">
+          <label for="fCaixa">Caixa / CTO</label>
+          <input type="text" id="fCaixa" placeholder="CTO..." disabled />
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="clearFilters">Limpar</button>
       </div>
 
       <div class="filter-panel hidden" id="filterPanel">
         <div class="filter-grid">
-          <div class="field">
-            <label for="fConexao">Status conexão</label>
-            <select id="fConexao" disabled>
-              <option value="">Todos</option>
-              <option value="Sim">Sim</option>
-              <option value="Não">Não</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="fOnu">Status ONU</label>
-            <select id="fOnu" disabled>
-              <option value="">Todos</option>
-              <option value="Online">Online</option>
-              <option value="Offline">Offline</option>
-              <option value="Não identificado">Não identificado</option>
-            </select>
-          </div>
           <div class="field">
             <label for="fAberturaDe">Abertura (de)</label>
             <input type="date" id="fAberturaDe" disabled />
@@ -98,17 +110,6 @@
             <label for="fAberturaAte">Abertura (até)</label>
             <input type="date" id="fAberturaAte" disabled />
           </div>
-          <div class="field">
-            <label for="fCidade">Cidade</label>
-            <input type="text" id="fCidade" placeholder="Ex.: Joinville" disabled />
-          </div>
-          <div class="field">
-            <label for="fCaixa">Caixa / CTO</label>
-            <input type="text" id="fCaixa" placeholder="Ex.: CTO-01" disabled />
-          </div>
-        </div>
-        <div class="filter-footer">
-          <button type="button" class="btn btn-ghost" id="clearFilters">Limpar filtros</button>
         </div>
       </div>
     </section>
@@ -144,8 +145,8 @@
     </main>
 
     <!-- Caixa flutuante arrastável de Alertas de CTO -->
-    <aside class="glass-card floating-alerts hidden" id="cornerAlerts">
-      <div class="corner-header drag-handle" id="cornerDragHandle" title="Arraste para mover pela tela">
+    <aside class="glass-card floating-alerts hidden" id="cornerAlerts" style="left: auto; top: 145px; right: 22px;">
+      <div class="corner-header drag-handle" id="cornerDragHandle" title="Segure e arraste para mover pela tela">
         <span>⋮⋮ Alertas de CTO</span>
         <button type="button" class="btn-mini" id="toggleCorner">Minimizar</button>
       </div>
