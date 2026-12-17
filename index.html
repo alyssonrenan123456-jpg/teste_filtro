@@ -3,689 +3,193 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Painel NOC — Ordens sem acesso (Protótipo)</title>
-  <style>
-    :root {
-      --bg-dark: #070914;
-      --glass: rgba(15, 20, 38, 0.58);
-      --glass-strong: rgba(15, 20, 38, 0.82);
-      --glass-border: rgba(255, 255, 255, 0.09);
-      --glass-border-hover: rgba(124, 58, 237, 0.45);
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --accent-purple: #7c3aed;
-      --accent-indigo: #6366f1;
-      --accent-cyan: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --danger: #ef4444;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    }
-
-    body {
-      background: var(--bg-dark);
-      color: var(--text);
-      min-height: 100vh;
-      overflow-x: hidden;
-      position: relative;
-    }
-
-    /* Animated Smoked-Glass Background Orbs */
-    .bg-orbs {
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      overflow: hidden;
-      pointer-events: none;
-    }
-    .orb {
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(110px);
-      opacity: 0.42;
-      animation: floatOrb 18s ease-in-out infinite alternate;
-    }
-    .orb-1 {
-      width: 480px;
-      height: 480px;
-      background: var(--accent-purple);
-      top: -120px;
-      left: -100px;
-    }
-    .orb-2 {
-      width: 420px;
-      height: 420px;
-      background: var(--accent-cyan);
-      bottom: -140px;
-      right: -80px;
-      animation-delay: -6s;
-      opacity: 0.28;
-    }
-    .orb-3 {
-      width: 340px;
-      height: 340px;
-      background: var(--accent-indigo);
-      top: 40%;
-      left: 45%;
-      animation-delay: -11s;
-      opacity: 0.22;
-    }
-    @keyframes floatOrb {
-      0% { transform: translate(0, 0) scale(1); }
-      100% { transform: translate(45px, 35px) scale(1.1); }
-    }
-
-    /* Top Bar */
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 20px;
-      background: var(--glass);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-bottom: 1px solid var(--glass-border);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .brand-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, var(--accent-purple), var(--accent-cyan));
-      box-shadow: 0 0 14px rgba(56, 189, 248, 0.7);
-    }
-    .brand h1 {
-      font-size: 1.05rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-    .brand span {
-      display: block;
-      font-size: 0.72rem;
-      color: var(--muted);
-    }
-
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .btn {
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text);
-      border: 1px solid var(--glass-border);
-      padding: 7px 13px;
-      border-radius: 10px;
-      font-size: 0.8rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .btn:hover {
-      border-color: var(--glass-border-hover);
-      background: rgba(124, 58, 237, 0.16);
-    }
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent-purple), var(--accent-indigo));
-      border-color: transparent;
-      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.3);
-    }
-    .btn-primary:hover {
-      filter: brightness(1.1);
-      box-shadow: 0 6px 20px rgba(124, 58, 237, 0.45);
-    }
-
-    .user-pill {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(56, 189, 248, 0.1);
-      border: 1px solid rgba(56, 189, 248, 0.25);
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      color: #e0f2fe;
-      cursor: pointer;
-    }
-
-    /* Main Split Layout */
-    .workspace {
-      display: grid;
-      grid-template-columns: 1fr 290px;
-      gap: 16px;
-      padding: 16px 20px;
-      min-height: calc(100vh - 64px);
-    }
-
-    @media (max-width: 1100px) {
-      .workspace {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .glass-card {
-      background: var(--glass);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid var(--glass-border);
-      border-radius: 16px;
-      padding: 14px;
-    }
-
-    /* Compact KPI Strip */
-    .kpi-row {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-    @media (max-width: 720px) {
-      .kpi-row { grid-template-columns: repeat(2, 1fr); }
-    }
-    .kpi {
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .kpi-label {
-      font-size: 0.72rem;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    .kpi-value {
-      font-size: 1.45rem;
-      font-weight: 700;
-    }
-    .kpi-value.cyan { color: var(--accent-cyan); }
-    .kpi-value.warn { color: var(--warn); }
-    .kpi-value.ok { color: var(--ok); }
-    .kpi-value.purple { color: #a78bfa; }
-
-    /* Filters Bar */
-    .filters-bar {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
-    }
-    .input, .select {
-      background: rgba(7, 9, 20, 0.55);
-      border: 1px solid var(--glass-border);
-      color: var(--text);
-      padding: 7px 11px;
-      border-radius: 10px;
-      font-size: 0.8rem;
-      outline: none;
-      transition: border 0.2s;
-    }
-    .input:focus, .select:focus {
-      border-color: var(--accent-cyan);
-    }
-    .input.search {
-      flex: 1;
-      min-width: 190px;
-    }
-
-    /* Table */
-    .table-wrap {
-      overflow-x: auto;
-      border-radius: 12px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.8rem;
-    }
-    thead th {
-      text-align: left;
-      padding: 10px 10px;
-      color: var(--muted);
-      font-weight: 600;
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      border-bottom: 1px solid var(--glass-border);
-      white-space: nowrap;
-    }
-    tbody td {
-      padding: 11px 10px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-      vertical-align: top;
-      line-height: 1.4;
-    }
-    tbody tr {
-      transition: background 0.15s ease;
-    }
-    tbody tr:hover {
-      background: rgba(124, 58, 237, 0.08);
-    }
-
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.7rem;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .badge-online {
-      background: rgba(34, 197, 94, 0.15);
-      color: #4ade80;
-      border: 1px solid rgba(34, 197, 94, 0.3);
-    }
-    .badge-offline {
-      background: rgba(239, 68, 68, 0.15);
-      color: #f87171;
-      border: 1px solid rgba(239, 68, 68, 0.3);
-    }
-    .badge-cto {
-      background: rgba(56, 189, 248, 0.14);
-      color: #7dd3fc;
-      border: 1px solid rgba(56, 189, 248, 0.28);
-      cursor: pointer;
-    }
-    .badge-warn {
-      background: rgba(245, 158, 11, 0.14);
-      color: #fbbf24;
-      border: 1px solid rgba(245, 158, 11, 0.3);
-    }
-
-    .login-code {
-      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-      color: #e2e8f0;
-      font-size: 0.78rem;
-      cursor: pointer;
-    }
-    .login-code:hover { color: var(--accent-cyan); }
-
-    .obs-btn {
-      background: rgba(124, 58, 237, 0.16);
-      border: 1px solid rgba(124, 58, 237, 0.35);
-      color: #ddd6fe;
-      padding: 5px 10px;
-      border-radius: 8px;
-      font-size: 0.74rem;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .obs-btn:hover {
-      background: rgba(124, 58, 237, 0.32);
-    }
-
-    /* Right Sidebar */
-    .sidebar {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-    .sidebar h2 {
-      font-size: 0.85rem;
-      font-weight: 600;
-      margin-bottom: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .cto-alert {
-      background: rgba(239, 68, 68, 0.09);
-      border: 1px solid rgba(239, 68, 68, 0.28);
-      border-radius: 12px;
-      padding: 10px;
-      margin-bottom: 8px;
-      cursor: pointer;
-      transition: transform 0.15s ease;
-    }
-    .cto-alert:hover { transform: translateY(-1px); }
-    .cto-alert strong {
-      display: block;
-      font-size: 0.8rem;
-      color: #fca5a5;
-    }
-    .cto-alert span {
-      font-size: 0.72rem;
-      color: var(--muted);
-    }
-
-    .feed-item {
-      border-left: 2px solid var(--accent-indigo);
-      padding-left: 10px;
-      margin-bottom: 10px;
-      font-size: 0.75rem;
-    }
-    .feed-item .meta {
-      color: var(--muted);
-      font-size: 0.69rem;
-      margin-bottom: 2px;
-    }
-
-    /* Modals */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(3, 5, 14, 0.72);
-      backdrop-filter: blur(8px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 50;
-      padding: 16px;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal {
-      background: var(--glass-strong);
-      border: 1px solid var(--glass-border);
-      border-radius: 18px;
-      width: 100%;
-      max-width: 440px;
-      padding: 20px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-    }
-    .modal h3 {
-      font-size: 1.05rem;
-      margin-bottom: 6px;
-    }
-    .modal p.sub {
-      font-size: 0.78rem;
-      color: var(--muted);
-      margin-bottom: 14px;
-    }
-    .field {
-      margin-bottom: 12px;
-    }
-    .field label {
-      display: block;
-      font-size: 0.75rem;
-      color: var(--muted);
-      margin-bottom: 5px;
-    }
-    .field input, .field textarea {
-      width: 100%;
-      background: rgba(7, 9, 20, 0.65);
-      border: 1px solid var(--glass-border);
-      color: var(--text);
-      padding: 9px 11px;
-      border-radius: 10px;
-      font-size: 0.82rem;
-      outline: none;
-    }
-    .field input:focus, .field textarea:focus {
-      border-color: var(--accent-purple);
-    }
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      margin-top: 14px;
-    }
-  </style>
+  <title>Painel NOC · Ordens sem acesso</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
-  <div class="bg-orbs">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
-  </div>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
 
-  <!-- Topbar -->
-  <header>
-    <div class="brand">
-      <div class="brand-dot"></div>
-      <div>
+  <div class="app-shell">
+    <header class="glass-card topbar">
+      <div class="brand-group">
         <h1>Painel NOC · Ordens sem acesso</h1>
-        <span>Visual Smoked Glass + Split Lateral · Protótipo Interativo</span>
-      </div>
-    </div>
-
-    <div class="header-actions">
-      <button class="btn" onclick="alert('Aqui entra o input de upload da planilha IXC (.xlsx/.csv)')">
-        ↑ Importar Planilha
-      </button>
-      <button class="btn" onclick="alert('Exportar filtrado em CSV')">
-        ↓ Exportar CSV
-      </button>
-      <div class="user-pill" onclick="openModal('loginModal')" title="Clique para testar o modal de login">
-        <span>●</span>
-        <span id="currentUser">Entrar / Trocar usuário</span>
-      </div>
-    </div>
-  </header>
-
-  <!-- Main Workspace -->
-  <main class="workspace">
-    <!-- Left Column: KPIs + Filters + Table -->
-    <section>
-      <div class="kpi-row">
-        <div class="glass-card kpi">
-          <span class="kpi-label">Total de O.S.</span>
-          <span class="kpi-value cyan">42</span>
-        </div>
-        <div class="glass-card kpi">
-          <span class="kpi-label">Sem Conexão / LOS</span>
-          <span class="kpi-value warn">18</span>
-        </div>
-        <div class="glass-card kpi">
-          <span class="kpi-label">ONU Online (Validar)</span>
-          <span class="kpi-value ok">9</span>
-        </div>
-        <div class="glass-card kpi">
-          <span class="kpi-label">Com Observação</span>
-          <span class="kpi-value purple">24</span>
-        </div>
+        <span class="badge" id="appVersion">v2.2.2</span>
       </div>
 
-      <div class="glass-card">
-        <div class="filters-bar">
-          <input class="input search" type="text" placeholder="Buscar por login, cidade, colaborador ou relato..." />
-          <select class="select">
-            <option>Todas as cidades</option>
-            <option>Joinville</option>
-            <option>Fraiburgo</option>
-            <option>Curitibanos</option>
-            <option>Videira</option>
-          </select>
-          <select class="select">
-            <option>Todas as CTOs</option>
-            <option>JVE-CTO-014</option>
-            <option>FRB-CTO-008</option>
-          </select>
-          <select class="select">
-            <option>Status: Todos</option>
-            <option>Apenas sem observação</option>
-            <option>Apenas Offline / LOS</option>
-            <option>Apenas Online</option>
-          </select>
+      <div class="top-actions">
+        <span class="auth-status" id="authStatus">Não autenticado</span>
+        <button type="button" class="btn btn-ghost" id="authBtn">Entrar</button>
+      </div>
+    </header>
+
+    <section class="glass-card controls-bar">
+      <div class="drop-zone" id="drop">
+        <label for="file" class="drop-label">
+          <strong>Clique para selecionar</strong> ou arraste aqui a planilha do IXC (<code>.xlsx</code>, <code>.xls</code> ou <code>.csv</code>)
+        </label>
+        <input type="file" id="file" accept=".xlsx,.xls,.csv" style="display:none" />
+      </div>
+
+      <div class="toolbar-actions">
+        <button type="button" class="btn btn-ghost" id="toggleSearch" disabled>Buscar</button>
+        <button type="button" class="btn btn-ghost" id="toggleFilters" disabled>Exibir filtros avançados</button>
+        <button type="button" class="btn btn-primary" id="export" disabled>Exportar CSV</button>
+      </div>
+
+      <div class="search-box" id="searchBox">
+        <input type="text" id="search" placeholder="Filtrar por login, cidade, colaborador, caixa, abertura ou texto da mensagem..." disabled />
+      </div>
+
+      <div class="filter-panel hidden" id="filterPanel">
+        <div class="filter-grid">
+          <div class="field">
+            <label for="fConexao">Status conexão</label>
+            <select id="fConexao" disabled>
+              <option value="">Todos</option>
+              <option value="Sim">Sim</option>
+              <option value="Não">Não</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fOnu">Status ONU</label>
+            <select id="fOnu" disabled>
+              <option value="">Todos</option>
+              <option value="Online">Online</option>
+              <option value="Offline">Offline</option>
+              <option value="Não identificado">Não identificado</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fAberturaDe">Abertura (de)</label>
+            <input type="date" id="fAberturaDe" disabled />
+          </div>
+          <div class="field">
+            <label for="fAberturaAte">Abertura (até)</label>
+            <input type="date" id="fAberturaAte" disabled />
+          </div>
+          <div class="field">
+            <label for="fCidade">Cidade</label>
+            <input type="text" id="fCidade" placeholder="Ex.: Joinville" disabled />
+          </div>
+          <div class="field">
+            <label for="fCaixa">Caixa / CTO</label>
+            <input type="text" id="fCaixa" placeholder="Ex.: CTO-01" disabled />
+          </div>
         </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Login / Cidade</th>
-                <th>Colaborador</th>
-                <th>Sinal / ONU</th>
-                <th>Relato &amp; Ações</th>
-                <th>Obs. N2</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>
-                  <div class="login-code" onclick="copyText(this.innerText)">jve_carlos_silva</div>
-                  <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">Joinville · <span class="badge badge-cto">JVE-CTO-014</span></div>
-                </td>
-                <td>Gustavo Menegatt</td>
-                <td>
-                  <span class="badge badge-offline">Offline · LOS</span>
-                  <div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">RX: -32.4 dBm</div>
-                </td>
-                <td>
-                  <div>Cliente informa luz vermelha LOS piscando desde a manhã.</div>
-                  <div style="font-size:0.72rem;color:#93c5fd;margin-top:3px;">Ação N1: Reiniciada ONU e validado cabo drop.</div>
-                </td>
-                <td>
-                  <button class="obs-btn" onclick="openObsModal('jve_carlos_silva')">+ Ver / Obs (1)</button>
-                </td>
-              </tr>
-
-              <tr>
-                <td>
-                  <div class="login-code" onclick="copyText(this.innerText)">frb_maria_souza</div>
-                  <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">Fraiburgo · <span class="badge badge-cto">FRB-CTO-008</span></div>
-                </td>
-                <td>João Fretes</td>
-                <td>
-                  <span class="badge badge-online">Online</span>
-                  <div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">RX: -18.7 dBm</div>
-                </td>
-                <td>
-                  <div>Sem acesso no Wi-Fi após queda de energia.</div>
-                  <div style="font-size:0.72rem;color:#93c5fd;margin-top:3px;">Ação N1: Roteador sem IP, orientado cliente.</div>
-                </td>
-                <td>
-                  <button class="obs-btn" onclick="openObsModal('frb_maria_souza')">+ Descrever obs</button>
-                </td>
-              </tr>
-
-              <tr>
-                <td>
-                  <div class="login-code" onclick="copyText(this.innerText)">jve_padaria_central</div>
-                  <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">Joinville · <span class="badge badge-cto">JVE-CTO-014</span></div>
-                </td>
-                <td>Adriel Barbosa</td>
-                <td>
-                  <span class="badge badge-warn">Sinal Crítico</span>
-                  <div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">RX: -28.9 dBm</div>
-                </td>
-                <td>
-                  <div>Quedas intermitentes durante o expediente comercial.</div>
-                  <div style="font-size:0.72rem;color:#93c5fd;margin-top:3px;">Ação N1: Aberto O.S. para verificação na caixa.</div>
-                </td>
-                <td>
-                  <button class="obs-btn" onclick="openObsModal('jve_padaria_central')">+ Ver / Obs (2)</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="filter-footer">
+          <button type="button" class="btn btn-ghost" id="clearFilters">Limpar filtros</button>
         </div>
       </div>
     </section>
 
-    <!-- Right Sidebar: CTO Alerts & Live Feed -->
-    <aside class="sidebar">
-      <div class="glass-card">
-        <h2>
-          <span>Alertas de CTO</span>
-          <span class="badge badge-offline">2 ativos</span>
-        </h2>
-        <div class="cto-alert">
-          <strong>JVE-CTO-014 · Joinville</strong>
-          <span>3 chamados na mesma caixa (clique para filtrar)</span>
-        </div>
-        <div class="cto-alert">
-          <strong>CTB-CTO-021 · Curitibanos</strong>
-          <span>2 chamados com sinal abaixo de -27 dBm</span>
+    <section class="stats-strip">
+      <div class="glass-card stat-card">
+        <span class="stat-label">Total na planilha</span>
+        <strong class="stat-value" id="total">0</strong>
+      </div>
+      <div class="glass-card stat-card">
+        <span class="stat-label">Conexão ativa (Sim)</span>
+        <strong class="stat-value" id="sim">0</strong>
+      </div>
+      <div class="glass-card stat-card">
+        <span class="stat-label">ONU Offline</span>
+        <strong class="stat-value" id="onuOffline">0</strong>
+      </div>
+      <div class="glass-card stat-card">
+        <span class="stat-label">Exibidos no filtro</span>
+        <strong class="stat-value" id="matches">0</strong>
+      </div>
+    </section>
+
+    <section class="glass-card table-wrap">
+      <div class="table-meta">
+        <span class="muted" id="shown">0 de 0 chamados</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Abertura</th>
+              <th>Cidade</th>
+              <th>Colaborador</th>
+              <th>Login</th>
+              <th>Relato do cliente</th>
+              <th>Sinal da fibra</th>
+              <th>Ações tomadas</th>
+              <th>Observações</th>
+            </tr>
+          </thead>
+          <tbody id="tbody">
+            <tr>
+              <td colspan="8" class="empty">Importe uma planilha do IXC para visualizar os chamados.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="glass-card footer">
+      <span class="muted" id="footerVersion">Ordens sem acesso · v2.2.2</span>
+    </footer>
+  </div>
+
+  <aside class="glass-card corner-alerts hidden" id="cornerAlerts">
+    <div class="corner-header">
+      <span>Alertas de CTO</span>
+      <button type="button" class="btn-mini" id="toggleCorner">Minimizar</button>
+    </div>
+    <div class="corner-body" id="cornerBody"></div>
+  </aside>
+
+  <!-- Modal de Login -->
+  <div class="modal-backdrop hidden" id="loginModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Entrar no Painel NOC</h3>
+          <p class="muted" style="margin:0;font-size:0.82rem;">Autentique-se para consultar e salvar observações.</p>
         </div>
       </div>
-
-      <div class="glass-card">
-        <h2>Últimas observações</h2>
-        <div class="feed-item">
-          <div class="meta">13:22 · Alysson · jve_carlos_silva</div>
-          Validado na OLT, porta em LOS. Encaminhado para equipe externa.
-        </div>
-        <div class="feed-item">
-          <div class="meta">13:05 · João · jve_padaria_central</div>
-          Melhor sinal da caixa está em -19.2 dBm; provável conector do cliente.
-        </div>
-      </div>
-    </aside>
-  </main>
-
-  <!-- Login Modal -->
-  <div class="modal-backdrop" id="loginModal" onclick="closeOnBackdrop(event, 'loginModal')">
-    <div class="modal">
-      <h3>Acesso ao Painel NOC</h3>
-      <p class="sub">Entre com sua credencial para registrar observações.</p>
-      <div class="field">
+      <form id="loginForm">
         <label for="loginUser">Usuário</label>
         <input type="text" id="loginUser" placeholder="Digite seu usuário" required autocomplete="username" />
-      </div>
-      <div class="field">
+
         <label for="loginPass">Senha</label>
-        <input type="password" id="loginPass" placeholder="••••••••" required />
-      </div>
-      <div class="modal-actions">
-        <button class="btn" onclick="closeModal('loginModal')">Cancelar</button>
-        <button class="btn btn-primary" onclick="fakeLogin()">Entrar</button>
-      </div>
+        <input type="password" id="loginPass" placeholder="••••••••" required autocomplete="current-password" />
+
+        <div class="form-error" id="loginError"></div>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">Entrar</button>
+        </div>
+      </form>
     </div>
   </div>
 
-  <!-- Obs Modal -->
-  <div class="modal-backdrop" id="obsModal" onclick="closeOnBackdrop(event, 'obsModal')">
-    <div class="modal">
-      <h3 id="obsTitle">Observações</h3>
-      <p class="sub">Salvas no Supabase (tabela <code>ticket_obs</code>) para toda a equipe.</p>
-      <div class="field">
-        <label for="obsText">Nova observação</label>
-        <textarea id="obsText" rows="3" placeholder="Ex.: ONU validada online com RX -19.5 dBm..."></textarea>
+  <!-- Modal de Observações -->
+  <div class="modal-backdrop hidden" id="obsModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="obsModalTitle">Observações</h3>
+          <p class="muted" id="obsModalMeta" style="margin:0;font-size:0.8rem;"></p>
+        </div>
+        <button type="button" class="btn btn-ghost" id="obsClose">Fechar</button>
       </div>
-      <div class="modal-actions">
-        <button class="btn" onclick="closeModal('obsModal')">Fechar</button>
-        <button class="btn btn-primary" onclick="alert('Observação salva (protótipo)!'); closeModal('obsModal')">Salvar</button>
-      </div>
+
+      <div class="obs-list" id="obsList"></div>
+
+      <form id="obsForm">
+        <label for="obsInput">Nova observação</label>
+        <textarea id="obsInput" rows="3" placeholder="Descreva a análise, teste de sinal ou encaminhamento..." required></textarea>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">Salvar observação</button>
+        </div>
+      </form>
     </div>
   </div>
 
-  <script>
-    function openModal(id) {
-      document.getElementById(id).classList.add('open');
-    }
-    function closeModal(id) {
-      document.getElementById(id).classList.remove('open');
-    }
-    function closeOnBackdrop(e, id) {
-      if (e.target.id === id) closeModal(id);
-    }
-    function openObsModal(login) {
-      document.getElementById('obsTitle').textContent = 'Observações · ' + login;
-      openModal('obsModal');
-    }
-    function fakeLogin() {
-      const user = document.getElementById('loginUser').value.trim();
-      if (!user) return;
-      document.getElementById('currentUser').textContent = user;
-      closeModal('loginModal');
-    }
-    function copyText(text) {
-      navigator.clipboard?.writeText(text);
-    }
-  </script>
+  <script src="script.js"></script>
 </body>
 </html>
