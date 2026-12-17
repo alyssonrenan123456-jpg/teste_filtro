@@ -1,4 +1,4 @@
-// Dados iniciais de exemplo (substituídos assim que importar uma planilha)
+// Dados de exemplo (substitua pelos dados carregados da sua planilha IXC / API)
 let ordens = [
   {
     id: 1,
@@ -25,6 +25,29 @@ let ordens = [
     ].join("\n"),
     acoes: "ONU PISCANDO VERMELHO SEM ACESSO ALARMANDO LINK LOSS",
     obs: ""
+  },
+  {
+    id: 2,
+    abertura: "15/12/2026 13:20:10",
+    cidade: "Joinville",
+    colaborador: "EQUIPE N2 - JOÃO FRETES",
+    login: "carlos.silva.jlle",
+    relato: "QUEDAS INTERMITENTES",
+    conexao: "Sim",
+    onuStatus: "Online",
+    cto: "JLL-B0102-1",
+    sinalFibra: [
+      "CAIXA: JLL-B0102-1",
+      "PORTA: 29",
+      "ONU TIPO: ZTE-F601",
+      "STATUS: ON-LINE",
+      "CAUSA ÚLTIMA QUEDA: DYING-GASP",
+      "TEMPO ON-LINE: 116H 23M 51S",
+      "RX ONU (DBM): -26.02",
+      "TX ONU (DBM): 2.59"
+    ].join("\n"),
+    acoes: "CLIENTE FICOU ONLINE, RETORNO -26, DEIXEI A ORDEM ABERTA PARA ACOMPANHAR",
+    obs: "Retorno -26, deixei a ordem aberta para ser vista tbm (1)"
   }
 ];
 
@@ -76,157 +99,6 @@ function normalizar(texto) {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
-}
-
-function pegarCampo(linha, candidatos) {
-  const chaves = Object.keys(linha);
-  for (const cand of candidatos) {
-    const alvo = normalizar(cand);
-    const encontrada = chaves.find((k) => normalizar(k) === alvo || normalizar(k).includes(alvo));
-    if (encontrada !== undefined && linha[encontrada] !== undefined && linha[encontrada] !== null) {
-      return String(linha[encontrada]).trim();
-    }
-  }
-  return "";
-}
-
-function extrairCto(sinalTexto, ctoColuna) {
-  if (ctoColuna) return ctoColuna;
-  const match = String(sinalTexto || "").match(/CAIXA\s*:\s*([^\r\n]+)/i);
-  return match ? match[1].trim() : "";
-}
-
-function inferirConexao(valorColuna, sinalTexto) {
-  const norm = normalizar(valorColuna);
-  if (["sim", "s", "online", "on-line", "conectado", "ativo", "1", "true"].includes(norm)) {
-    return "Sim";
-  }
-  if (["nao", "não", "n", "offline", "off-line", "desconectado", "inativo", "0", "false"].includes(norm)) {
-    return "Não";
-  }
-  if (/status\s*:\s*on-?line/i.test(sinalTexto)) return "Sim";
-  if (/status\s*:\s*off-?line/i.test(sinalTexto)) return "Não";
-  return "Não";
-}
-
-function inferirOnuStatus(valorColuna, sinalTexto) {
-  const norm = normalizar(valorColuna);
-  if (norm.includes("off")) return "Offline";
-  if (norm.includes("on")) return "Online";
-  if (/status\s*:\s*off-?line|link-?loss/i.test(sinalTexto)) return "Offline";
-  if (/status\s*:\s*on-?line/i.test(sinalTexto)) return "Online";
-  return "Offline";
-}
-
-function processarLinhasPlanilha(linhas) {
-  if (!Array.isArray(linhas) || !linhas.length) {
-    alert("A planilha está vazia ou não contém linhas válidas.");
-    return;
-  }
-
-  ordens = linhas
-    .map((linha, idx) => {
-      const abertura = pegarCampo(linha, ["abertura", "data abertura", "data_abertura", "data"]);
-      const cidade = pegarCampo(linha, ["cidade", "municipio", "município"]);
-      const colaborador = pegarCampo(linha, ["colaborador", "tecnico", "técnico", "responsavel", "responsável"]);
-      const login = pegarCampo(linha, ["login", "usuario", "usuário", "pppoe"]);
-      const relato = pegarCampo(linha, ["relato do cliente", "relato", "assunto", "mensagem", "descricao", "descrição"]);
-      const sinalFibra = pegarCampo(linha, ["sinal da fibra", "sinal", "fibra", "diagnostico", "diagnóstico", "onu"]);
-      const acoes = pegarCampo(linha, ["acoes tomadas", "ações tomadas", "acoes", "ações", "acao", "ação"]);
-      const obs = pegarCampo(linha, ["observacoes", "observações", "obs", "observacao", "observação"]);
-      const ctoColuna = pegarCampo(linha, ["caixa / cto", "caixa/cto", "caixa", "cto"]);
-      const conexaoColuna = pegarCampo(linha, ["conexao", "conexão", "conectado"]);
-      const onuColuna = pegarCampo(linha, ["onu", "status onu", "onu status"]);
-
-      return {
-        id: Date.now() + idx,
-        abertura,
-        cidade,
-        colaborador,
-        login,
-        relato,
-        conexao: inferirConexao(conexaoColuna, sinalFibra),
-        onuStatus: inferirOnuStatus(onuColuna, sinalFibra),
-        cto: extrairCto(sinalFibra, ctoColuna),
-        sinalFibra,
-        acoes,
-        obs
-      };
-    })
-    .filter((item) => item.login || item.cidade || item.relato || item.abertura);
-
-  limparFiltros();
-}
-
-function carregarArquivoPlanilha(file) {
-  if (!file) return;
-
-  const nome = file.name.toLowerCase();
-  const isExcel = nome.endsWith(".xlsx") || nome.endsWith(".xls");
-  const isCsv = nome.endsWith(".csv");
-
-  if (!isExcel && !isCsv) {
-    alert("Formato não suportado. Use .xlsx, .xls ou .csv");
-    return;
-  }
-
-  if (typeof XLSX === "undefined") {
-    alert("Biblioteca XLSX não carregada. Verifique o acesso à internet ou o script no <head>.");
-    return;
-  }
-
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    try {
-      const data = ev.target?.result;
-      const workbook = isExcel
-        ? XLSX.read(data, { type: "array" })
-        : XLSX.read(data, { type: "string", raw: false });
-
-      const primeiraAba = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[primeiraAba];
-      const linhas = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
-      processarLinhasPlanilha(linhas);
-    } catch (err) {
-      console.error(err);
-      alert("Erro ao ler a planilha: " + (err?.message || err));
-    }
-  };
-
-  if (isExcel) {
-    reader.readAsArrayBuffer(file);
-  } else {
-    reader.readAsText(file, "UTF-8");
-  }
-}
-
-el.fileInput.addEventListener("change", (e) => {
-  const file = e.target.files?.[0];
-  carregarArquivoPlanilha(file);
-  e.target.value = "";
-});
-
-if (el.dropzone) {
-  ["dragenter", "dragover"].forEach((evtName) => {
-    el.dropzone.addEventListener(evtName, (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      el.dropzone.classList.add("dragover");
-    });
-  });
-
-  ["dragleave", "drop"].forEach((evtName) => {
-    el.dropzone.addEventListener(evtName, (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      el.dropzone.classList.remove("dragover");
-    });
-  });
-
-  el.dropzone.addEventListener("drop", (e) => {
-    const file = e.dataTransfer?.files?.[0];
-    carregarArquivoPlanilha(file);
-  });
 }
 
 function obterFiltradas() {
@@ -310,14 +182,6 @@ function renderChips() {
   });
 }
 
-function escapeHtml(str) {
-  return String(str || "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 function renderTabela(filtradas) {
   if (!filtradas.length) {
     el.tbody.innerHTML = `
@@ -357,6 +221,14 @@ function renderTabela(filtradas) {
   });
 }
 
+function escapeHtml(str) {
+  return String(str || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
 function sincronizarInputsComEstado() {
   el.busca.value = state.busca;
   el.conexao.value = state.conexao;
@@ -388,6 +260,7 @@ function render() {
   renderTabela(filtradas);
 }
 
+// Eventos dos filtros
 [el.busca, el.cidade, el.cto, el.colaborador, el.causa].forEach((input) => {
   input.addEventListener("input", () => {
     state.busca = el.busca.value;
@@ -418,6 +291,7 @@ el.btnToggleAvancados.addEventListener("click", () => {
     : "Ocultar filtros avançados";
 });
 
+// Atalhos pelos badges do topo
 document.querySelectorAll(".metric-pill[data-preset]").forEach((pill) => {
   pill.addEventListener("click", () => {
     const preset = pill.dataset.preset;
@@ -432,6 +306,7 @@ document.querySelectorAll(".metric-pill[data-preset]").forEach((pill) => {
   });
 });
 
+// Modal de observações
 function abrirModalObs(id) {
   const ordem = ordens.find((o) => o.id === id);
   if (!ordem) return;
@@ -453,6 +328,45 @@ el.obsForm.addEventListener("submit", (e) => {
   render();
 });
 
+// Importação CSV simples (para .xlsx/.xls pode usar a biblioteca SheetJS/XLSX no backend ou frontend)
+el.fileInput.addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (file.name.toLowerCase().endsWith(".csv")) {
+    const reader = new FileReader();
+    reader.onload = (ev) => importarCsv(String(ev.target?.result || ""));
+    reader.readAsText(file, "UTF-8");
+  } else {
+    alert("Ficheiro selecionado: " + file.name + ". Para .xlsx/.xls, ligue o parser ao seu backend/SheetJS.");
+  }
+});
+
+function importarCsv(textoCsv) {
+  const linhas = textoCsv.split(/\r?\n/).filter((l) => l.trim());
+  if (linhas.length < 2) return;
+  const separador = linhas[0].includes(";") ? ";" : ",";
+  const novas = linhas.slice(1).map((linha, idx) => {
+    const cols = linha.split(separador).map((c) => c.replace(/^"|"$/g, "").trim());
+    return {
+      id: Date.now() + idx,
+      abertura: cols[0] || "",
+      cidade: cols[1] || "",
+      colaborador: cols[2] || "",
+      login: cols[3] || "",
+      relato: cols[4] || "",
+      sinalFibra: cols[5] || "",
+      acoes: cols[6] || "",
+      obs: cols[7] || "",
+      conexao: /on-?line|sim/i.test(cols[5] || "") ? "Sim" : "Não",
+      onuStatus: /off-?line|link-loss/i.test(cols[5] || "") ? "Offline" : "Online",
+      cto: cols[8] || ""
+    };
+  });
+  ordens = novas;
+  render();
+}
+
+// Exportar CSV filtrado
 el.btnExportar.addEventListener("click", () => {
   const filtradas = obterFiltradas();
   const cabecalho = ["Abertura", "Cidade", "Colaborador", "Login", "Relato", "Acoes", "Observacoes"];
