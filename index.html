@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ordens sem acesso · Painel NOC</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <div class="app-shell">
+    <header class="topbar glass-card">
+      <div class="brand-group">
+        <h1>Ordens sem acesso</h1>
+        <span id="appVersion" class="badge">v2.2.2</span>
+      </div>
+
+      <div class="top-actions">
+        <div id="authStatus" class="auth-status">Não autenticado</div>
+        <button type="button" id="authBtn" class="btn btn-ghost">Entrar</button>
+      </div>
+    </header>
+
+    <section class="controls-bar glass-card">
+      <div id="drop" class="drop-zone">
+        <input type="file" id="file" accept=".xlsx,.xls,.csv" hidden />
+        <label for="file" class="drop-label">
+          <strong>Selecionar planilha</strong> ou arraste um arquivo <code>.xlsx</code> / <code>.csv</code> aqui
+        </label>
+      </div>
+
+      <div class="toolbar-actions">
+        <button type="button" id="toggleSearch" class="btn btn-ghost" disabled>Buscar</button>
+        <button type="button" id="toggleFilters" class="btn btn-ghost" disabled>Exibir filtros avançados</button>
+        <button type="button" id="export" class="btn btn-primary" disabled>Exportar CSV</button>
+      </div>
+
+      <div id="searchBox" class="search-box">
+        <input type="text" id="search" placeholder="Buscar por cidade, login, colaborador, caixa, relato, sinal, ações ou obs..." disabled />
+      </div>
+
+      <div id="filterPanel" class="filter-panel hidden">
+        <div class="filter-grid">
+          <div class="field">
+            <label for="fConexao">Status conexão</label>
+            <select id="fConexao" disabled>
+              <option value="">Todos</option>
+              <option value="sim">Sim</option>
+              <option value="nao">Não</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="fOnu">Status ONU</label>
+            <select id="fOnu" disabled>
+              <option value="">Todos</option>
+              <option value="Online">Online</option>
+              <option value="Offline">Offline</option>
+              <option value="Não identificado">Não identificado</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="fAberturaDe">Abertura de</label>
+            <input type="date" id="fAberturaDe" disabled />
+          </div>
+
+          <div class="field">
+            <label for="fAberturaAte">Abertura até</label>
+            <input type="date" id="fAberturaAte" disabled />
+          </div>
+
+          <div class="field">
+            <label for="fCidade">Cidade</label>
+            <input type="text" id="fCidade" placeholder="Ex.: Joinville" disabled />
+          </div>
+
+          <div class="field">
+            <label for="fCaixa">Caixa / CTO</label>
+            <input type="text" id="fCaixa" placeholder="Ex.: CTO-01" disabled />
+          </div>
+        </div>
+
+        <div class="filter-footer">
+          <button type="button" id="clearFilters" class="btn btn-ghost">Limpar filtros</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="stats-strip">
+      <div class="stat-card glass-card">
+        <span class="stat-label">Total de chamados</span>
+        <strong id="total" class="stat-value">0</strong>
+      </div>
+      <div class="stat-card glass-card">
+        <span class="stat-label">Conexão ativa (Sim)</span>
+        <strong id="sim" class="stat-value">0</strong>
+      </div>
+      <div class="stat-card glass-card">
+        <span class="stat-label">ONU Offline</span>
+        <strong id="onuOffline" class="stat-value">0</strong>
+      </div>
+      <div class="stat-card glass-card">
+        <span class="stat-label">Correspondências</span>
+        <strong id="matches" class="stat-value">0</strong>
+      </div>
+    </section>
+
+    <section class="table-wrap glass-card">
+      <div class="table-meta">
+        <span id="shown" class="muted">0 de 0 chamados</span>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Abertura</th>
+              <th>Cidade</th>
+              <th>Colaborador</th>
+              <th>Login</th>
+              <th>Relato do cliente</th>
+              <th>Sinal da fibra</th>
+              <th>Ações tomadas</th>
+              <th>Obs</th>
+            </tr>
+          </thead>
+          <tbody id="tbody">
+            <tr>
+              <td colspan="8" class="empty">Carregue uma planilha para visualizar os chamados.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="footer glass-card">
+      <span id="footerVersion" class="muted">Ordens sem acesso · v2.2.2</span>
+    </footer>
+  </div>
+
+  <aside id="cornerAlerts" class="corner-alerts glass-card hidden">
+    <div class="corner-header">
+      <span>Alertas de CTO</span>
+      <button type="button" id="toggleCorner" class="btn-mini">Minimizar</button>
+    </div>
+    <div id="cornerBody" class="corner-body"></div>
+  </aside>
+
+  <div id="loginModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Acesso ao Painel NOC</h3>
+          <p class="muted">Entre com seu usuário para acessar o painel e registrar observações.</p>
+        </div>
+      </div>
+
+      <form id="loginForm">
+        <label for="loginUser">Usuário</label>
+        <input type="text" id="loginUser" placeholder="Digite seu usuário" required autocomplete="username" />
+
+        <label for="loginPass">Senha</label>
+        <input type="password" id="loginPass" placeholder="Digite sua senha" required autocomplete="current-password" />
+
+        <div id="loginError" class="form-error"></div>
+
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">Entrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="obsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="obsModalTitle">Observações</h3>
+          <div id="obsModalMeta" class="muted"></div>
+        </div>
+        <button type="button" id="obsClose" class="btn btn-ghost">Fechar</button>
+      </div>
+
+      <div id="obsList" class="obs-list"></div>
+
+      <form id="obsForm">
+        <label for="obsInput">Descrever observação</label>
+        <textarea id="obsInput" rows="3" placeholder="Descreva aqui o andamento, teste, sinal ou observação do chamado..." required></textarea>
+
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">Salvar observação</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
