@@ -1,9 +1,11 @@
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 const CTO_MULTI_MIN = 2;
 
 const SUPABASE_URL = 'https://kearixdyypnujpmxpimt.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_cofuf63hvrFs-ZIPpp5fMA_uTjPz1-z';
 const SUPABASE_TABLE = 'ticket_obs';
+const SNAPSHOT_TABLE = 'upload_snapshots';
+const LAST_UPLOAD_ID = 'last_upload';
 
 const NOC_USERS = [
   { user: 'alysson@ultra', pass: 'Ultr@Net01', name: 'Alysson Cordeiro' },
@@ -16,13 +18,13 @@ const NOC_USERS = [
 
 const LOCAL_OBS_KEY = 'noc_ordens_sem_acesso_obs_v1';
 const LOCAL_USER_KEY = 'noc_ordens_sem_acesso_user_v1';
-const SNAPSHOT_DB = 'noc_ordens_snapshots_db';
-const SNAPSHOT_STORE = 'snapshots';
+const LOCAL_LAST_UPLOAD_KEY = 'noc_ordens_last_upload_v1';
 
 let memoryUser = null;
 let isSyncingObs = false;
 let dailyChart = null;
 let dailyChartType = 'bar';
+let quickOfflineOnly = false;
 
 const $ = id => document.getElementById(id);
 if ($('appVersion')) $('appVersion').textContent = 'v' + APP_VERSION;
@@ -36,6 +38,10 @@ let activeObsRow = null;
 let pendingAfterLogin = null;
 let currentUser = loadSavedUser();
 
+function setSyncStatus(label) {
+  if ($('syncStatus')) $('syncStatus').textContent = `Sync: ${label}`;
+}
+
 function notify(msg, isError = false) {
   let toast = $('nocToast');
   if (!toast) {
@@ -48,7 +54,7 @@ function notify(msg, isError = false) {
   toast.classList.toggle('is-error', Boolean(isError));
   toast.classList.add('is-visible');
   clearTimeout(notify._t);
-  notify._t = setTimeout(() => toast.classList.remove('is-visible'), 4000);
+  notify._t = setTimeout(() => toast.classList.remove('is-visible'), 3500);
 }
 
 function norm(s) {
@@ -119,192 +125,167 @@ function esc(v) {
 function getTicketKey(r) {
   return [norm(r.AberturaIso || r.Abertura), norm(r.Login), norm(r.Cidade), norm(r.Caixa)].filter(Boolean).join('|') || norm(r.Mensagem).slice(0, 80);
 }
-function getCompareKey(r) {
-  return [norm(r.Login || r.login), norm(r.Cidade || r.cidade), norm(r.Caixa || r.caixa)].filter(Boolean).join('|') || norm(r.key || r._key || '').slice(0, 80);
+function getUploadCompareKey(r) {
+  return [norm(r.Login ?? r.login), norm(r.Cidade ?? r.cidade), norm(r.Caixa ?? r.caixa)]
+    .filter(Boolean)
+    .join('|') || norm(r.Mensagem ?? '').slice(0, 80);
 }
 
-/* ---------------- IndexedDB Snapshots ---------------- */
-function openSnapshotDB() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(SNAPSHOT_DB, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
-        db.createObjectStore(SNAPSHOT_STORE, { keyPath: 'id' });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function compactRowsForSnapshot(rows) {
-  return rows.map(r => ({
-    key: r._key || r.key || getTicketKey(r),
-    cmpKey: getCompareKey(r),
-    abertura: r.Abertura ?? r.abertura ?? '',
-    aberturaIso: r.AberturaIso ?? r.aberturaIso ?? '',
-    cidade: r.Cidade ?? r.cidade ?? '',
-    login: r.Login ?? r.login ?? '',
-    caixa: r.Caixa ?? r.caixa ?? '',
-    onu: r.Onu ?? r.onu ?? '',
-    conexao: r['Status conexão'] ?? r.conexao ?? ''
-  }));
-}
-
-async function putSnapshot(id, rows, meta = {}) {
-  const db = await openSnapshotDB();
-  const compact = compactRowsForSnapshot(rows);
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
-    tx.objectStore(SNAPSHOT_STORE).put({
-      id,
-      savedAt: new Date().toISOString(),
-      total: compact.length,
-      online: compact.filter(x => x.onu === 'Online').length,
-      offline: compact.filter(x => x.onu === 'Offline').length,
-      rows: compact,
-      ...meta
-    });
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-async function getSnapshot(id) {
-  const db = await openSnapshotDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
-    const req = tx.objectStore(SNAPSHOT_STORE).get(id);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function listDaySnapshots() {
-  const db = await openSnapshotDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
-    const req = tx.objectStore(SNAPSHOT_STORE).getAll();
-    req.onsuccess = () => {
-      const days = (req.result || [])
-        .filter(item => item.id && item.id.startsWith('day:'))
-        .map(item => item.id.replace('day:', ''))
-        .sort((a, b) => b.localeCompare(a));
-      resolve(days);
-    };
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function compareSnapshots(prevRows = [], currRows = [], useStableKey = false) {
-  const keyOf = r => useStableKey ? getCompareKey(r) : (r.key || r._key || getCompareKey(r));
-  const prevMap = new Map(prevRows.map(r => [keyOf(r), r]));
-  const currMap = new Map(currRows.map(r => [keyOf(r), r]));
-
-  const added = [];
-  const removed = [];
-  const kept = [];
-  const turnedOnline = [];
-  const turnedOffline = [];
-
-  for (const [k, curr] of currMap.entries()) {
-    if (!prevMap.has(k)) {
-      added.push(curr);
-    } else {
-      kept.push(curr);
-      const prev = prevMap.get(k);
-      if (prev.onu !== 'Online' && curr.onu === 'Online') turnedOnline.push(curr);
-      if (prev.onu !== 'Offline' && curr.onu === 'Offline') turnedOffline.push(curr);
-    }
-  }
-  for (const [k, prev] of prevMap.entries()) {
-    if (!currMap.has(k)) removed.push(prev);
-  }
-
+/* ---------------- Supabase Headers ---------------- */
+function supabaseHeaders(extra = {}) {
   return {
-    prevCount: prevRows.length,
-    currCount: currRows.length,
-    deltaTotal: currRows.length - prevRows.length,
-    addedCount: added.length,
-    removedCount: removed.length,
-    keptCount: kept.length,
-    turnedOnlineCount: turnedOnline.length,
-    turnedOfflineCount: turnedOffline.length
+    'apikey': SUPABASE_PUBLISHABLE_KEY,
+    'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+    'Content-Type': 'application/json',
+    ...extra
   };
 }
 
-function pickReferenceDay(rows) {
-  const counts = new Map();
-  for (const r of rows) {
-    if (!r.AberturaIso) continue;
-    counts.set(r.AberturaIso, (counts.get(r.AberturaIso) || 0) + 1);
+/* ---------------- Shared Last Upload Snapshot ---------------- */
+function compactUploadRows(rows) {
+  return rows.map(r => ({
+    key: getUploadCompareKey(r),
+    login: r.Login || '',
+    cidade: r.Cidade || '',
+    caixa: r.Caixa || '',
+    onu: r.Onu || ''
+  }));
+}
+
+function saveLocalLastUpload(payload) {
+  try { localStorage.setItem(LOCAL_LAST_UPLOAD_KEY, JSON.stringify(payload)); } catch (_) {}
+}
+function loadLocalLastUpload() {
+  try {
+    const raw = localStorage.getItem(LOCAL_LAST_UPLOAD_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) { return null; }
+}
+function clearLocalLastUpload() {
+  try { localStorage.removeItem(LOCAL_LAST_UPLOAD_KEY); } catch (_) {}
+}
+
+async function fetchSharedLastUpload() {
+  if (SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY) {
+    try {
+      const url = `${SUPABASE_URL}/rest/v1/${SNAPSHOT_TABLE}?id=eq.${encodeURIComponent(LAST_UPLOAD_ID)}&select=id,saved_at,author,total,rows_json`;
+      const res = await fetch(url, { headers: supabaseHeaders(), cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data[0]) {
+          const snap = {
+            id: data[0].id,
+            savedAt: data[0].saved_at,
+            author: data[0].author || 'Analista',
+            total: data[0].total ?? (data[0].rows_json?.length || 0),
+            rows: Array.isArray(data[0].rows_json) ? data[0].rows_json : []
+          };
+          saveLocalLastUpload(snap);
+          return snap;
+        }
+      }
+    } catch (_) {}
   }
-  if (!counts.size) return new Date().toISOString().slice(0, 10);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  return loadLocalLastUpload();
 }
 
-function setCompareUI(label, diff) {
-  if ($('compareSummary')) $('compareSummary').textContent = label;
-  if ($('cmpAdded')) $('cmpAdded').textContent = diff ? diff.addedCount : 0;
-  if ($('cmpRemoved')) $('cmpRemoved').textContent = diff ? diff.removedCount : 0;
-  if ($('cmpKept')) $('cmpKept').textContent = diff ? diff.keptCount : 0;
-  if ($('cmpToOnline')) $('cmpToOnline').textContent = diff ? diff.turnedOnlineCount : 0;
-  if ($('cmpToOffline')) $('cmpToOffline').textContent = diff ? diff.turnedOfflineCount : 0;
-}
+async function upsertSharedLastUpload(rows) {
+  const payload = {
+    id: LAST_UPLOAD_ID,
+    saved_at: new Date().toISOString(),
+    author: currentUser?.name || 'Analista',
+    total: rows.length,
+    rows_json: compactUploadRows(rows)
+  };
+  saveLocalLastUpload({
+    id: payload.id,
+    savedAt: payload.saved_at,
+    author: payload.author,
+    total: payload.total,
+    rows: payload.rows_json
+  });
 
-async function refreshDayCompareSelects(currentRefDay) {
-  const days = await listDaySnapshots();
-  const selA = $('cmpDayA');
-  const selB = $('cmpDayB');
-  if (!selA || !selB) return;
-
-  const opts = days.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
-  selA.innerHTML = `<option value="">Dia base</option>${opts}`;
-  selB.innerHTML = `<option value="">Dia comparado</option>${opts}`;
-
-  if (days.length >= 2) {
-    selB.value = days.includes(currentRefDay) ? currentRefDay : days[0];
-    selA.value = days.find(d => d !== selB.value) || days[1];
-    if ($('runDayCompare')) $('runDayCompare').disabled = false;
-  } else if (days.length === 1) {
-    selB.value = days[0];
-    if ($('runDayCompare')) $('runDayCompare').disabled = true;
-  } else {
-    if ($('runDayCompare')) $('runDayCompare').disabled = true;
+  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return false;
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/${SNAPSHOT_TABLE}?on_conflict=id`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: supabaseHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify([payload])
+    });
+    return res.ok;
+  } catch (_) {
+    return false;
   }
 }
 
-async function recordAndCompareUpload(rows) {
-  const prevUpload = await getSnapshot('last_upload');
-  const refDay = pickReferenceDay(rows);
-  const compactNow = compactRowsForSnapshot(rows);
+async function deleteSharedLastUpload() {
+  clearLocalLastUpload();
+  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return false;
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/${SNAPSHOT_TABLE}?id=eq.${encodeURIComponent(LAST_UPLOAD_ID)}`;
+    const res = await fetch(url, { method: 'DELETE', headers: supabaseHeaders({ 'Prefer': 'return=minimal' }) });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
 
-  const diffUpload = prevUpload
-    ? compareSnapshots(prevUpload.rows, compactNow, false)
-    : null;
+function diffUploadRows(prevRows = [], currRows = []) {
+  const prevMap = new Map(prevRows.map(r => [r.key, r]));
+  const currMap = new Map(currRows.map(r => [r.key, r]));
+  let added = 0, removed = 0, kept = 0, toOnline = 0, toOffline = 0;
 
-  await putSnapshot('last_upload', rows, { refDay });
-  await putSnapshot(`day:${refDay}`, rows, { refDay });
+  for (const [k, curr] of currMap.entries()) {
+    if (!prevMap.has(k)) added += 1;
+    else {
+      kept += 1;
+      const prev = prevMap.get(k);
+      if (prev.onu !== 'Online' && curr.onu === 'Online') toOnline += 1;
+      if (prev.onu !== 'Offline' && curr.onu === 'Offline') toOffline += 1;
+    }
+  }
+  for (const k of prevMap.keys()) {
+    if (!currMap.has(k)) removed += 1;
+  }
+  return { prevTotal: prevRows.length, currTotal: currRows.length, added, removed, kept, toOnline, toOffline };
+}
 
-  await refreshDayCompareSelects(refDay);
+function renderUploadCompareUI(text, diff, canClear = false) {
+  if ($('compareSummary')) $('compareSummary').textContent = text;
+  if ($('cmpAdded')) $('cmpAdded').textContent = diff ? diff.added : 0;
+  if ($('cmpRemoved')) $('cmpRemoved').textContent = diff ? diff.removed : 0;
+  if ($('cmpKept')) $('cmpKept').textContent = diff ? diff.kept : 0;
+  if ($('cmpToOnline')) $('cmpToOnline').textContent = diff ? diff.toOnline : 0;
+  if ($('cmpToOffline')) $('cmpToOffline').textContent = diff ? diff.toOffline : 0;
+  if ($('clearLastUpload')) $('clearLastUpload').disabled = !canClear;
+}
 
-  if (diffUpload) {
-    const sign = diffUpload.deltaTotal >= 0 ? `+${diffUpload.deltaTotal}` : `${diffUpload.deltaTotal}`;
-    setCompareUI(
-      `Última planilha (${prevUpload.refDay || 'anterior'}) → Atual (${refDay}): variação ${sign} chamados`,
-      diffUpload
+async function compareAndUpdateSharedUpload(rows) {
+  const prev = await fetchSharedLastUpload();
+  const currCompact = compactUploadRows(rows);
+
+  if (prev && Array.isArray(prev.rows) && prev.rows.length) {
+    const diff = diffUploadRows(prev.rows, currCompact);
+    const delta = diff.currTotal - diff.prevTotal;
+    const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+    const when = prev.savedAt
+      ? new Date(prev.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+      : 'anterior';
+    renderUploadCompareUI(
+      `Último envio de ${prev.author || 'Analista'} (${when}, ${diff.prevTotal}) → Agora (${diff.currTotal}) · Saldo ${sign}`,
+      diff,
+      true
     );
-    notify(
-      `Vs última planilha: +${diffUpload.addedCount} novos, -${diffUpload.removedCount} saíram, ` +
-      `${diffUpload.turnedOnlineCount} viraram Online, ${diffUpload.turnedOfflineCount} viraram Offline.`
-    );
   } else {
-    setCompareUI(`Snapshot inicial salvo para ${refDay} (${rows.length} chamados). Envie outra planilha para comparar.`, null);
+    renderUploadCompareUI(`Base salva com ${rows.length} chamados. Próximo envio da equipe compara com este.`, null, true);
   }
+
+  const synced = await upsertSharedLastUpload(rows);
+  if (!synced) notify('Base salva localmente; verifique upload_snapshots no Supabase.', true);
 }
 
-/* ---------------- Auth & Local Obs ---------------- */
+/* ---------------- Auth & Obs ---------------- */
 function loadLocalObs() {
   try {
     const raw = localStorage.getItem(LOCAL_OBS_KEY);
@@ -313,26 +294,21 @@ function loadLocalObs() {
   } catch (_) {}
 }
 function saveLocalObs() {
-  try {
-    localStorage.setItem(LOCAL_OBS_KEY, JSON.stringify(obsStore));
-  } catch (_) {}
+  try { localStorage.setItem(LOCAL_OBS_KEY, JSON.stringify(obsStore)); } catch (_) {}
 }
 
 function loadSavedUser() {
   try {
     const raw = sessionStorage.getItem(LOCAL_USER_KEY) || localStorage.getItem(LOCAL_USER_KEY);
     return raw ? JSON.parse(raw) : memoryUser;
-  } catch (_) {
-    return memoryUser;
-  }
+  } catch (_) { return memoryUser; }
 }
 function setSavedUser(u) {
   currentUser = u;
   memoryUser = u;
   try {
-    if (u) {
-      sessionStorage.setItem(LOCAL_USER_KEY, JSON.stringify(u));
-    } else {
+    if (u) sessionStorage.setItem(LOCAL_USER_KEY, JSON.stringify(u));
+    else {
       sessionStorage.removeItem(LOCAL_USER_KEY);
       localStorage.removeItem(LOCAL_USER_KEY);
     }
@@ -347,22 +323,14 @@ function updateAuthUI() {
   if (btn) btn.textContent = currentUser ? 'Sair' : 'Entrar';
 }
 
-function supabaseHeaders(extra = {}) {
-  return {
-    'apikey': SUPABASE_PUBLISHABLE_KEY,
-    'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-    'Content-Type': 'application/json',
-    ...extra
-  };
-}
-
 async function syncSharedObs() {
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || isSyncingObs) return;
   isSyncingObs = true;
+  setSyncStatus('atualizando...');
   try {
     const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?select=id,ticket_key,author,time,text&order=id.asc`;
     const res = await fetch(endpoint, { method: 'GET', headers: supabaseHeaders(), cache: 'no-store' });
-    if (!res.ok) return;
+    if (!res.ok) { setSyncStatus(`erro ${res.status}`); return; }
     const rows = await res.json();
     if (Array.isArray(rows)) {
       const grouped = {};
@@ -379,10 +347,12 @@ async function syncSharedObs() {
       }
       obsStore = grouped;
       saveLocalObs();
+      setSyncStatus('ok');
       if (activeObsRow) renderObsModal(activeObsRow);
       else render();
     }
   } catch (_) {
+    setSyncStatus('offline');
   } finally {
     isSyncingObs = false;
   }
@@ -397,6 +367,7 @@ async function pushSharedObs(key, entry) {
   if (activeObsRow) renderObsModal(activeObsRow);
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return;
+  setSyncStatus('salvando...');
   try {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}`, {
       method: 'POST',
@@ -408,17 +379,13 @@ async function pushSharedObs(key, entry) {
         text: String(entry.text || '')
       }])
     });
-    if (!res.ok) {
-      notify('Salvo localmente; falha ao sincronizar no Supabase.', true);
-      return;
-    }
+    if (!res.ok) { setSyncStatus('falha'); notify('Salvo localmente; falha ao sincronizar.', true); return; }
     const inserted = await res.json();
-    if (Array.isArray(inserted) && inserted[0]?.id != null) {
-      entry.id = inserted[0].id;
-      saveLocalObs();
-    }
+    if (Array.isArray(inserted) && inserted[0]?.id != null) { entry.id = inserted[0].id; saveLocalObs(); }
+    setSyncStatus('ok');
     notify('Observação salva.');
   } catch (_) {
+    setSyncStatus('offline');
     notify('Salvo localmente; sem conexão com o Supabase.', true);
   }
 }
@@ -434,6 +401,7 @@ async function deleteSharedObs(key, index, entry) {
   if (activeObsRow) renderObsModal(activeObsRow);
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !target) return;
+  setSyncStatus('apagando...');
   try {
     let endpoint = '';
     if (target.id !== undefined && target.id !== null) {
@@ -449,18 +417,15 @@ async function deleteSharedObs(key, index, entry) {
     }
     const res = await fetch(endpoint, { method: 'DELETE', headers: supabaseHeaders({ 'Prefer': 'return=minimal' }) });
     if (!res.ok) {
-      obsStore[safeKey] = backup;
-      saveLocalObs();
+      obsStore[safeKey] = backup; saveLocalObs();
       if (activeObsRow) renderObsModal(activeObsRow);
-      notify('Não foi possível apagar no Supabase.', true);
-      return;
+      setSyncStatus('falha'); notify('Não foi possível apagar no Supabase.', true); return;
     }
-    notify('Observação apagada.');
+    setSyncStatus('ok'); notify('Observação apagada.');
   } catch (_) {
-    obsStore[safeKey] = backup;
-    saveLocalObs();
+    obsStore[safeKey] = backup; saveLocalObs();
     if (activeObsRow) renderObsModal(activeObsRow);
-    notify('Erro de rede ao apagar observação.', true);
+    setSyncStatus('offline'); notify('Erro de rede ao apagar observação.', true);
   }
 }
 
@@ -486,8 +451,7 @@ function openObsModal(row) {
   $('obsInput')?.focus();
 }
 function closeObsModal() {
-  activeObsKey = '';
-  activeObsRow = null;
+  activeObsKey = ''; activeObsRow = null;
   $('obsModal')?.classList.add('hidden');
   render();
 }
@@ -540,7 +504,7 @@ function setSearchOpen(open) {
 function setFiltersOpen(open) {
   filtersExpanded = Boolean(open);
   $('filterPanel')?.classList.toggle('hidden', !filtersExpanded);
-  if ($('toggleFilters')) $('toggleFilters').textContent = filtersExpanded ? 'Ocultar datas' : 'Filtros avançados';
+  if ($('toggleFilters')) $('toggleFilters').textContent = filtersExpanded ? 'Ocultar avançados' : 'Filtros avançados';
 }
 
 function renderCornerAlerts(rows) {
@@ -586,49 +550,69 @@ function renderDailyChart(rows) {
     if (r.Onu === 'Offline') entry.offline += 1;
   }
   const labels = [...byDay.keys()].sort((a, b) => a.localeCompare(b));
-  if (dailyChart) dailyChart.destroy();
-  dailyChart = new Chart(canvas, {
-    type: dailyChartType,
-    data: {
-      labels,
-      datasets: [
-        { label: 'Total de chamados', data: labels.map(d => byDay.get(d).total), borderColor: '#818cf8', backgroundColor: 'rgba(99,102,241,0.35)', tension: 0.3 },
-        { label: 'ONU Online', data: labels.map(d => byDay.get(d).online), borderColor: '#34d399', backgroundColor: 'rgba(52,211,153,0.45)', tension: 0.3 },
-        { label: 'ONU Offline', data: labels.map(d => byDay.get(d).offline), borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.45)', tension: 0.3 }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: '#eef2ff' } } },
-      scales: {
-        x: { ticks: { color: '#9aa6c7' }, grid: { color: 'rgba(148,163,255,0.1)' } },
-        y: { beginAtZero: true, ticks: { color: '#9aa6c7', precision: 0 }, grid: { color: 'rgba(148,163,255,0.1)' } }
+  const series = {
+    total: labels.map(d => byDay.get(d).total),
+    online: labels.map(d => byDay.get(d).online),
+    offline: labels.map(d => byDay.get(d).offline)
+  };
+
+  if (!dailyChart) {
+    dailyChart = new Chart(canvas, {
+      type: dailyChartType,
+      data: {
+        labels,
+        datasets: [
+          { label: 'Total de chamados', data: series.total, borderColor: '#818cf8', backgroundColor: 'rgba(99,102,241,0.35)', tension: 0.3 },
+          { label: 'ONU Online', data: series.online, borderColor: '#34d399', backgroundColor: 'rgba(52,211,153,0.45)', tension: 0.3 },
+          { label: 'ONU Offline', data: series.offline, borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.45)', tension: 0.3 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: '#eef2ff' } } },
+        scales: {
+          x: { ticks: { color: '#9aa6c7' }, grid: { color: 'rgba(148,163,255,0.1)' } },
+          y: { beginAtZero: true, ticks: { color: '#9aa6c7', precision: 0 }, grid: { color: 'rgba(148,163,255,0.1)' } }
+        }
       }
-    }
-  });
+    });
+    return;
+  }
+
+  dailyChart.config.type = dailyChartType;
+  dailyChart.data.labels = labels;
+  dailyChart.data.datasets[0].data = series.total;
+  dailyChart.data.datasets[1].data = series.online;
+  dailyChart.data.datasets[2].data = series.offline;
+  dailyChart.update();
 }
 
 function render() {
   const q = norm($('search')?.value || '');
   const f = {
     conexao: $('fConexao')?.value || '',
-    onu: $('fOnu')?.value || '',
+    onu: quickOfflineOnly ? 'Offline' : ($('fOnu')?.value || ''),
+    colaborador: norm($('fColaborador')?.value || ''),
     de: $('fAberturaDe')?.value || '',
     ate: $('fAberturaAte')?.value || '',
     cidade: norm($('fCidade')?.value || ''),
     caixa: norm($('fCaixa')?.value || '')
   };
-  const rows = allRows.filter(r => {
+
+  const chartBaseRows = allRows.filter(r => {
     const dateOk = (!f.de || (r.AberturaIso && r.AberturaIso >= f.de)) && (!f.ate || (r.AberturaIso && r.AberturaIso <= f.ate));
-    const checks = (!f.conexao || norm(r['Status conexão']) === norm(f.conexao)) && (!f.onu || r.Onu === f.onu) && dateOk && (!f.cidade || norm(r.Cidade).includes(f.cidade)) && (!f.caixa || norm(r.Caixa).includes(f.caixa));
+    const checks = (!f.conexao || norm(r['Status conexão']) === norm(f.conexao)) && dateOk && (!f.colaborador || norm(r.Colaborador).includes(f.colaborador)) && (!f.cidade || norm(r.Cidade).includes(f.cidade)) && (!f.caixa || norm(r.Caixa).includes(f.caixa));
     const obsText = (obsStore[r._key] || []).map(x => `${x.author} ${x.text}`).join(' ');
     const search = !q || [r.Cidade, r.Login, r.Colaborador, r.Relato, r.Sinal, r.Acoes, r.Caixa, r.Abertura, obsText].some(v => norm(v).includes(q));
     return checks && search;
   });
+
+  const rows = chartBaseRows.filter(r => !f.onu || r.Onu === f.onu);
+
   visibleRows = rows;
   renderCornerAlerts(rows);
-  renderDailyChart(rows);
+  renderDailyChart(chartBaseRows);
   if ($('shown')) $('shown').textContent = `${rows.length} de ${allRows.length} chamados`;
   if ($('matches')) $('matches').textContent = rows.length;
   if ($('export')) $('export').disabled = !rows.length;
@@ -649,7 +633,7 @@ function render() {
 }
 
 function setupFilters() {
-  ['fConexao', 'fOnu', 'fAberturaDe', 'fAberturaAte', 'fCidade', 'fCaixa', 'search', 'toggleSearch', 'toggleFilters'].forEach(id => {
+  ['fConexao', 'fOnu', 'fColaborador', 'fAberturaDe', 'fAberturaAte', 'fCidade', 'fCaixa', 'search', 'toggleSearch', 'toggleFilters', 'quickOffline'].forEach(id => {
     if ($(id)) $(id).disabled = false;
   });
 }
@@ -687,7 +671,7 @@ function processRows(matrix) {
   setupFilters();
   render();
   syncSharedObs();
-  recordAndCompareUpload(allRows).catch(() => {});
+  compareAndUpdateSharedUpload(allRows).catch(() => {});
 }
 
 function parseCSV(text) {
@@ -742,6 +726,12 @@ if (drop) {
   drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
   drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('drag'); if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]); });
 }
+$('quickOffline')?.addEventListener('click', () => {
+  quickOfflineOnly = !quickOfflineOnly;
+  $('quickOffline')?.classList.toggle('active', quickOfflineOnly);
+  if ($('fOnu')) $('fOnu').value = quickOfflineOnly ? 'Offline' : '';
+  render();
+});
 if ($('toggleSearch')) $('toggleSearch').addEventListener('click', () => setSearchOpen(!searchExpanded));
 if ($('toggleFilters')) $('toggleFilters').addEventListener('click', () => setFiltersOpen(!filtersExpanded));
 if ($('toggleCorner')) $('toggleCorner').addEventListener('click', () => {
@@ -751,28 +741,45 @@ if ($('toggleCorner')) $('toggleCorner').addEventListener('click', () => {
 });
 if ($('search')) $('search').addEventListener('input', render);
 ['fConexao', 'fOnu', 'fAberturaDe', 'fAberturaAte'].forEach(id => { if ($(id)) $(id).addEventListener('change', render); });
-['fCidade', 'fCaixa'].forEach(id => { if ($(id)) $(id).addEventListener('input', render); });
+['fCidade', 'fCaixa', 'fColaborador'].forEach(id => { if ($(id)) $(id).addEventListener('input', render); });
 if ($('clearFilters')) $('clearFilters').addEventListener('click', () => {
-  ['fConexao', 'fOnu', 'fAberturaDe', 'fAberturaAte', 'fCidade', 'fCaixa'].forEach(id => { if ($(id)) $(id).value = ''; });
+  quickOfflineOnly = false;
+  $('quickOffline')?.classList.remove('active');
+  ['fConexao', 'fOnu', 'fColaborador', 'fAberturaDe', 'fAberturaAte', 'fCidade', 'fCaixa'].forEach(id => { if ($(id)) $(id).value = ''; });
   if ($('search')) $('search').value = '';
   render();
 });
 
-$('runDayCompare')?.addEventListener('click', async () => {
-  const dayA = $('cmpDayA')?.value || '';
-  const dayB = $('cmpDayB')?.value || '';
-  if (!dayA || !dayB || dayA === dayB) {
-    notify('Selecione dois dias diferentes para comparar.', true);
+$('refreshLastUpload')?.addEventListener('click', async () => {
+  const snap = await fetchSharedLastUpload();
+  if (!snap || !snap.total) {
+    renderUploadCompareUI('Nenhuma base salva na equipe ainda.', null, false);
     return;
   }
-  const snapA = await getSnapshot(`day:${dayA}`);
-  const snapB = await getSnapshot(`day:${dayB}`);
-  if (!snapA || !snapB) {
-    notify('Snapshot de um dos dias não encontrado.', true);
-    return;
+  const when = snap.savedAt ? new Date(snap.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  if (allRows.length) {
+    const diff = diffUploadRows(snap.rows, compactUploadRows(allRows));
+    const delta = diff.currTotal - diff.prevTotal;
+    const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+    renderUploadCompareUI(
+      `Último envio de ${snap.author} (${when}, ${diff.prevTotal}) → Agora (${diff.currTotal}) · Saldo ${sign}`,
+      diff,
+      true
+    );
+  } else {
+    renderUploadCompareUI(
+      `Última base da equipe: ${snap.author} (${when}, ${snap.total} chamados). Carregue uma planilha para comparar.`,
+      null,
+      true
+    );
   }
-  const diff = compareSnapshots(snapA.rows, snapB.rows, true);
-  setCompareUI(`Comparativo de dias: ${dayA} (${snapA.total}) → ${dayB} (${snapB.total})`, diff);
+  notify('Base da equipe atualizada.');
+});
+
+$('clearLastUpload')?.addEventListener('click', async () => {
+  const ok = await deleteSharedLastUpload();
+  renderUploadCompareUI('Base limpa. Carregue uma planilha para iniciar uma nova comparação.', null, false);
+  notify(ok ? 'Base compartilhada removida.' : 'Base local removida.', !ok);
 });
 
 $('chartModeBar')?.addEventListener('click', () => {
@@ -848,7 +855,16 @@ if ($('obsForm')) $('obsForm').addEventListener('submit', async e => {
 
 loadLocalObs();
 updateAuthUI();
-refreshDayCompareSelects('').catch(() => {});
+fetchSharedLastUpload().then(snap => {
+  if (snap && snap.total) {
+    const when = snap.savedAt ? new Date(snap.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+    renderUploadCompareUI(
+      `Última base da equipe: ${snap.author} (${when}, ${snap.total} chamados). Carregue uma planilha para comparar.`,
+      null,
+      true
+    );
+  }
+}).catch(() => {});
 if (!currentUser) openLoginModal();
 else {
   closeLoginModal();
