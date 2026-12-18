@@ -147,8 +147,25 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .chart-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
 .chart-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .chart-header h2 { margin: 0; font-size: 1.05rem; }
-.chart-switch { display: flex; gap: 6px; }
+.chart-switch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .chart-canvas-wrap { position: relative; height: 270px; width: 100%; }
+
+.compare-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+.mini-stat {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mini-stat span { font-size: 0.76rem; color: var(--muted); }
+.mini-stat strong { font-size: 1.2rem; }
 
 .table-wrap { padding: 16px 20px; }
 .table-meta { display: flex; justify-content: space-between; margin-bottom: 10px; }
