@@ -19,7 +19,7 @@
           <h1>Ordens sem acesso</h1>
           <p class="subtitle">Monitoramento NOC · Triagem de ONU, CTO e histórico diário</p>
         </div>
-        <span id="appVersion" class="badge">v2.2.3</span>
+        <span id="appVersion" class="badge">v2.3.0</span>
       </div>
 
       <div class="top-actions">
@@ -70,7 +70,7 @@
 
         <div class="field">
           <label for="fCidade">Cidade</label>
-          <input type="text" id="fCidade" placeholder="Ex.: Fraiburgo" disabled />
+          <input type="text" id="fCidade" placeholder="Ex.: Joaçaba" disabled />
         </div>
 
         <div class="field">
@@ -114,6 +114,32 @@
       <div class="stat-card glass-card">
         <span class="stat-label">Correspondências</span>
         <strong id="matches" class="stat-value">0</strong>
+      </div>
+    </section>
+
+    <section class="chart-card glass-card" id="compareCard">
+      <div class="chart-header">
+        <div>
+          <h2>Comparativo de planilhas e dias</h2>
+          <p class="muted" id="compareSummary">Carregue uma planilha para salvar o snapshot do dia e comparar com o envio anterior.</p>
+        </div>
+        <div class="chart-switch">
+          <select id="cmpDayA" aria-label="Dia base">
+            <option value="">Dia base</option>
+          </select>
+          <select id="cmpDayB" aria-label="Dia comparado">
+            <option value="">Dia comparado</option>
+          </select>
+          <button type="button" id="runDayCompare" class="btn btn-primary" disabled>Comparar dias</button>
+        </div>
+      </div>
+
+      <div class="compare-metrics" id="compareMetrics">
+        <div class="mini-stat"><span>Entraram</span><strong id="cmpAdded">0</strong></div>
+        <div class="mini-stat"><span>Saíram</span><strong id="cmpRemoved">0</strong></div>
+        <div class="mini-stat"><span>Mantidos</span><strong id="cmpKept">0</strong></div>
+        <div class="mini-stat"><span>Viraram Online</span><strong id="cmpToOnline">0</strong></div>
+        <div class="mini-stat"><span>Viraram Offline</span><strong id="cmpToOffline">0</strong></div>
       </div>
     </section>
 
@@ -162,7 +188,7 @@
     </section>
 
     <footer class="footer glass-card">
-      <span id="footerVersion" class="muted">Ordens sem acesso · v2.2.3</span>
+      <span id="footerVersion" class="muted">Ordens sem acesso · v2.3.0</span>
     </footer>
   </div>
 
